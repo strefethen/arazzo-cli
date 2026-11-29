@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (a non-textual type such as `application/octet-stream`, no `Content-Type`,
   or one that does not parse) as text in that charset, so criteria,
   `{}` interpolation and outputs see a string. Any WHATWG encoding label is
-  accepted, with the same byte order mark and UTF-16 rules as a declared
+  accepted except those that map to the `replacement` encoding (such as
+  `iso-2022-kr`), with the same byte order mark and UTF-16 rules as a declared
   `charset`. The decode is strict: bytes invalid for the charset fail with
   `RUNTIME_VALUE_UNAVAILABLE` and a "not valid ... text" reason, and nothing is
   decoded lossily or sniffed. A JSON, XML, `text/*`, form or `charset`-carrying
