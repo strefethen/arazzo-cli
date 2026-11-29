@@ -150,6 +150,10 @@ workflows:
                 ValidationErrorKind::InvalidRequestBody,
                 "invalidRequestBody",
             ),
+            (
+                ValidationErrorKind::InvalidResponseCharset,
+                "invalidResponseCharset",
+            ),
         ];
 
         for (kind, expected) in cases {

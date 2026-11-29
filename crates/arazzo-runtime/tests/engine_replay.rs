@@ -117,7 +117,7 @@ async fn replay_classifies_the_recorded_body_like_a_live_response() {
     let cases = [
         (
             untyped,
-            "response has no Content-Type header, so its body is bytes, which is not yet a readable value",
+            "response has no Content-Type header, so its body is bytes, which is not a readable value; set `x-response-charset` on the step to read it as text",
         ),
         (
             undecodable,

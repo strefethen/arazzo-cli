@@ -253,6 +253,7 @@ dependencies = [
 name = "arazzo-spec"
 version = "0.10.0"
 dependencies = [
+ "encoding_rs",
  "serde",
  "serde_json",
  "serde_yaml_ng",

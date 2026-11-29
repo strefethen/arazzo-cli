@@ -18,9 +18,9 @@ const UNAVAILABLE: &str = "RUNTIME_VALUE_UNAVAILABLE";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nPLANTED-PNG-PIXELS\x00\xff";
 const PNG_MARKER: &str = "PLANTED-PNG-PIXELS";
 const PNG_BASE64: &str = "iVBORw0KGgpQTEFOVEVELVBORy1QSVhFTFMA/w==";
-const PNG_REASON: &str = "response body is bytes (image/png), which is not yet a readable value";
+const PNG_REASON: &str = "response body is bytes (image/png), which is not a readable value; set `x-response-charset` on the step to read it as text";
 const UNTYPED_REASON: &str =
-    "response has no Content-Type header, so its body is bytes, which is not yet a readable value";
+    "response has no Content-Type header, so its body is bytes, which is not a readable value; set `x-response-charset` on the step to read it as text";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Seen {

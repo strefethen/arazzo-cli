@@ -109,6 +109,10 @@ satisfies all three fields; otherwise it stays a literal. The spec does not say
 what a selector yields for zero/one/many matches; our `null` / scalar / ordered
 array normalization is a repository choice, not spec text.
 
+`x-response-charset` on a Step is this repository's Specification Extension,
+not Arazzo: it reads a response the media-type table calls bytes as text in
+the named charset.
+
 ## Parameter serialization
 
 **Parameters serialize from the Arazzo value alone.** The runtime never reads

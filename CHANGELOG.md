@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A step can read a bytes response as text** — `x-response-charset: <label>`
+  on a Step Object reads a response the media-type table would call bytes
+  (a non-textual type such as `application/octet-stream`, no `Content-Type`,
+  or one that does not parse) as text in that charset, so criteria,
+  `{}` interpolation and outputs see a string. Any WHATWG encoding label is
+  accepted, with the same byte order mark and UTF-16 rules as a declared
+  `charset`. The decode is strict: bytes invalid for the charset fail with
+  `RUNTIME_VALUE_UNAVAILABLE` and a "not valid ... text" reason, and nothing is
+  decoded lossily or sniffed. A JSON, XML, `text/*`, form or `charset`-carrying
+  response is unchanged, as is one with an undecoded `Content-Encoding`. The
+  text is no longer bytes, so `--output-file` cannot save it. A trace records
+  it as text and `replay` reads it back as text while the step still sets the
+  field. `validate` reports a non-string value or an unsupported label as
+  `invalidResponseCharset` errors, and the field on a `workflowId` or
+  `channelPath` step as a warning. This is an arazzo-cli extension, not
+  Arazzo.
+  **Upgrade note:** text served under a non-textual media type, for example
+  CSV as `application/octet-stream`, was readable in 0.9.0 and is bytes since
+  0.10.0; set `x-response-charset: utf-8` on the step to read it again. The
+  bytes reason now names the field: "... which is not a readable value; set
+  `x-response-charset` on the step to read it as text".
+
 ## [0.10.0] - 2026-11-26
 
 Send and receive real files: byte-exact uploads, `multipart/form-data`, binary downloads, and response bodies read by their declared media type.

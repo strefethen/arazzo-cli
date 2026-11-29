@@ -15,6 +15,14 @@ pub(crate) fn check(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     match &step.target {
+        None => diagnostics.push(Diagnostic {
+            severity: Severity::Error,
+            kind: ValidationErrorKind::InvalidStepTarget,
+            path: step_path.to_owned(),
+            message: format!(
+                "{step_path} must have operationId, operationPath, channelPath, or workflowId"
+            ),
+        }),
         Some(StepTarget::OperationId(operation_id)) => {
             operation_id_target::check(operation_id, step_path, source_types, diagnostics);
         }

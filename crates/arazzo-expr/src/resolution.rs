@@ -1497,7 +1497,7 @@ mod tests {
             reason: sent.to_owned(),
         };
         context.blob_slots.response_body = true;
-        let received = "response body is bytes (image/png), which is not yet a readable value";
+        let received = "response body is bytes (image/png), which is not a readable value; set `x-response-charset` on the step to read it as text";
         context.response_body = crate::BodySlot::Unavailable {
             reason: received.to_owned(),
         };

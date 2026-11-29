@@ -116,6 +116,16 @@ pub fn is_multipart_form_data(content_type: &str) -> bool {
     MediaType::parse(content_type).is_some_and(|media_type| media_type.is_multipart_form_data())
 }
 
+pub const RESPONSE_CHARSET_EXTENSION: &str = "x-response-charset";
+
+pub fn response_charset(step: &crate::Step) -> Option<&serde_yaml_ng::Value> {
+    step.extensions.get(RESPONSE_CHARSET_EXTENSION)
+}
+
+pub fn charset_encoding(label: &str) -> Option<&'static encoding_rs::Encoding> {
+    encoding_rs::Encoding::for_label_no_replacement(label.as_bytes())
+}
+
 fn parse_parameters(mut rest: &str) -> Option<Vec<(String, String)>> {
     let mut parameters: Vec<(String, String)> = Vec::new();
     loop {
@@ -255,6 +265,62 @@ mod tests {
             parsed(r#"multipart/form-data;boundary="x y""#).to_string(),
             r#"multipart/form-data;boundary="x y""#
         );
+    }
+
+    #[test]
+    fn charset_labels_follow_the_whatwg_table_without_replacement() {
+        for (label, name) in [
+            ("utf-8", "UTF-8"),
+            (" UTF8 ", "UTF-8"),
+            ("iso-8859-1", "windows-1252"),
+            ("latin1", "windows-1252"),
+            ("utf-16le", "UTF-16LE"),
+            ("shift_jis", "Shift_JIS"),
+        ] {
+            assert_eq!(
+                charset_encoding(label).map(|e| e.name()),
+                Some(name),
+                "{label}"
+            );
+        }
+        for label in [
+            "klingon",
+            "",
+            "iso-2022-kr",
+            "replacement",
+            "x-user-defined2",
+        ] {
+            assert_eq!(charset_encoding(label), None, "{label:?}");
+        }
+    }
+
+    #[test]
+    fn the_response_charset_is_read_from_the_step_extension_only() {
+        let step = |yaml: &str| -> crate::Step {
+            serde_yaml_ng::from_str(yaml).unwrap_or_else(|err| panic!("{yaml}: {err}"))
+        };
+        assert_eq!(
+            response_charset(&step(
+                "stepId: s\noperationId: op\nx-response-charset: utf-8\n"
+            ))
+            .and_then(serde_yaml_ng::Value::as_str),
+            Some("utf-8")
+        );
+        assert_eq!(
+            response_charset(&step(
+                "stepId: s\noperationId: op\nx-response-charset: 866\n"
+            ))
+            .and_then(serde_yaml_ng::Value::as_str),
+            None
+        );
+        assert!(response_charset(&step(
+            "stepId: s\noperationId: op\nx-response-charset: 866\n"
+        ))
+        .is_some());
+        assert!(response_charset(&step(
+            "stepId: s\noperationId: op\nresponse-charset: utf-8\n"
+        ))
+        .is_none());
     }
 
     #[test]

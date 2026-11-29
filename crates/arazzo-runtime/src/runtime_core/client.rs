@@ -713,7 +713,13 @@ impl HttpClient {
             body.extend_from_slice(&chunk);
         }
 
-        Ok(Response::decoded(status_code, headers, body, hops))
+        Ok(Response::decoded(
+            status_code,
+            headers,
+            body,
+            hops,
+            cfg.response_charset.as_deref(),
+        ))
     }
 
     async fn replay_request(
@@ -782,6 +788,7 @@ impl HttpClient {
         Ok(Response::replayed(
             trace_response,
             record.request.redirects.clone(),
+            cfg.response_charset.as_deref(),
         ))
     }
 
@@ -815,6 +822,7 @@ pub struct RequestConfig {
     pub url: String,
     pub headers: BTreeMap<String, String>,
     pub body: Option<Vec<u8>>,
+    pub response_charset: Option<String>,
 }
 
 /// Response returned by the runtime client.

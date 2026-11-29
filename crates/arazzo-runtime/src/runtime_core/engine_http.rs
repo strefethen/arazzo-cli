@@ -441,6 +441,9 @@ impl Engine {
                     url: prep.url_result.url.clone(),
                     headers: prep.headers.clone(),
                     body: prep.body.clone(),
+                    response_charset: arazzo_spec::media_type::response_charset(step)
+                        .and_then(serde_yaml_ng::Value::as_str)
+                        .map(str::to_owned),
                 },
                 &prep.logical,
                 &exec_ctx.cancel,

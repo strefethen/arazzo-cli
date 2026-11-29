@@ -559,7 +559,7 @@ async fn the_default_criterion_context_over_a_bytes_response_fails_the_step() {
     assert_eq!(error.code(), UNAVAILABLE, "{error}");
     assert_eq!(
         error.message,
-        "step upload: successCriteria[0]: $response.body: response body is bytes (image/png), which is not yet a readable value"
+        "step upload: successCriteria[0]: $response.body: response body is bytes (image/png), which is not a readable value; set `x-response-charset` on the step to read it as text"
     );
     assert_eq!(server.take_lines(), ["GET /photo"]);
 }

@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use tiny_http::{Header, Response as TinyResponse, Server};
 
 const CODE: &str = "RUNTIME_VALUE_UNAVAILABLE";
-const REASON: &str = "response body is bytes (image/jpeg), which is not yet a readable value";
+const REASON: &str = "response body is bytes (image/jpeg), which is not a readable value; set `x-response-charset` on the step to read it as text";
 const SOURCE: &str = "https://fixture.invalid/openapi.json";
 const JPEG: [u8; 4] = [0xFF, 0xD8, 0xFF, 0xE0];
 

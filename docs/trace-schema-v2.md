@@ -87,11 +87,12 @@ and read by `arazzo-cli replay <path>`. The JSON Schema is
 - `bodyBytes` (integer): body size as received, after transport content
   decoding
 - `body` (string, optional): a JSON or text body as decoded Unicode text,
-  whatever its charset. JSON bodies are redacted by key and other text by
-  pattern, then truncated to `--trace-max-body-bytes` with a `...` marker.
-- `bodyBlob` (bytes descriptor, optional): a bytes body, or a JSON or text
-  body that failed to decode. Its content is never recorded.
-- `bodyError` (string, optional): why a JSON or text body failed to decode;
+  whatever its charset, including a body the step's `x-response-charset` read
+  as text. JSON bodies are redacted by key and other text by pattern, then
+  truncated to `--trace-max-body-bytes` with a `...` marker.
+- `bodyBlob` (bytes descriptor, optional): a bytes body, or a body that failed
+  to decode as JSON or text. Its content is never recorded.
+- `bodyError` (string, optional): why a body failed to decode as JSON or text;
   present only with `bodyBlob`.
 
 `body` and `bodyBlob` never appear together. An empty body has neither.
@@ -136,8 +137,9 @@ never their content.
 
 Replay injects each recorded response instead of sending the request. It
 rebuilds a `body` from its text by `mediaType` (JSON is parsed; text and XML
-stay a string), without applying the `charset` again. A `bodyBlob` replays as
-bytes carrying that descriptor, which a whole `$response.body` output carries
+stay a string), without applying the `charset` again; a `body` under any other
+`mediaType`, or none, stays a string while the step sets `x-response-charset`.
+A `bodyBlob` replays as bytes carrying that descriptor, which a whole `$response.body` output carries
 on; a recorded `bodyError` is reported as the reason instead. `inputBlobs`
 replay as bytes inputs. A request whose bytes body differs in `size` or
 `sha256` from the recorded `request.bodyBlobs` entry fails with

@@ -231,15 +231,15 @@ async fn failing_rows_are_unavailable_only_when_the_body_is_referenced() {
         ("invalid-bytes", "response body is not valid UTF-8 text"),
         (
             "bytes",
-            "response body is bytes (image/png), which is not yet a readable value",
+            "response body is bytes (image/png), which is not a readable value; set `x-response-charset` on the step to read it as text",
         ),
         (
             "no-type",
-            "response has no Content-Type header, so its body is bytes, which is not yet a readable value",
+            "response has no Content-Type header, so its body is bytes, which is not a readable value; set `x-response-charset` on the step to read it as text",
         ),
         (
             "bad-type",
-            "response Content-Type \"json\" is not a valid media type, so its body is bytes, which is not yet a readable value",
+            "response Content-Type \"json\" is not a valid media type, so its body is bytes, which is not a readable value; set `x-response-charset` on the step to read it as text",
         ),
     ];
     for (name, reason) in cases {

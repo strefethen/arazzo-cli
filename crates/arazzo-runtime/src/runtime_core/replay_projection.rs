@@ -97,6 +97,7 @@ mod tests {
                 ("ordinary-actual-name".into(), "actual-header-canary".into()),
             ]),
             body: Some(b"ignored wire bytes".to_vec()),
+            response_charset: None,
         }
     }
 

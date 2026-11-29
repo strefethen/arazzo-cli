@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arazzo_expr::BodySlot;
-use arazzo_spec::media_type::MediaType;
+use arazzo_spec::media_type::{charset_encoding, MediaType, RESPONSE_CHARSET_EXTENSION};
 use encoding_rs::{Encoding, UTF_16BE, UTF_16LE, UTF_8};
 use serde_json::Value;
 
 use super::{Blob, BytesDescriptor, Response, TraceRedirectHop, TraceResponse};
 
-const NOT_YET_A_VALUE: &str = "which is not yet a readable value";
+const NOT_A_VALUE: &str = "which is not a readable value";
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
 
 pub(crate) enum BodyView<'a> {
@@ -27,6 +27,7 @@ impl Response {
         headers: BTreeMap<String, String>,
         body: Vec<u8>,
         redirects: Vec<TraceRedirectHop>,
+        charset: Option<&str>,
     ) -> Self {
         let declared = content_type_header(&headers);
         let media_type = declared.and_then(MediaType::parse);
@@ -41,6 +42,12 @@ impl Response {
         } else if let Some(textual) = textual {
             let value = decode(textual, &body)
                 .map_or_else(|reason| BodySlot::Unavailable { reason }, BodySlot::present);
+            (value, None)
+        } else if let Some(label) = charset {
+            let value = decode_labeled(label, &body).map_or_else(
+                |reason| BodySlot::Unavailable { reason },
+                |text| BodySlot::present(Value::String(text)),
+            );
             (value, None)
         } else {
             let reason = bytes_reason(declared, media_type.as_ref());
@@ -62,12 +69,16 @@ impl Response {
         }
     }
 
-    pub(crate) fn replayed(recorded: TraceResponse, redirects: Vec<TraceRedirectHop>) -> Self {
+    pub(crate) fn replayed(
+        recorded: TraceResponse,
+        redirects: Vec<TraceRedirectHop>,
+        charset: Option<&str>,
+    ) -> Self {
         let media_type = recorded.media_type.as_deref().and_then(MediaType::parse);
         let declared = content_type_header(&recorded.headers);
         let (body, body_value, body_blob) = match (recorded.body, recorded.body_blob) {
             (Some(text), _) => {
-                let value = replayed_text(declared, media_type.as_ref(), &text);
+                let value = replayed_text(declared, media_type.as_ref(), &text, charset);
                 (text.into_bytes().into(), value, None)
             }
             (None, Some(descriptor)) => {
@@ -124,11 +135,9 @@ impl Response {
                         )
                     }),
                 },
-                decode_error: self
-                    .media_type
-                    .as_ref()
-                    .filter(|media_type| is_textual(media_type))
-                    .map(|_| reason.as_str()),
+                decode_error: (self.media_type.as_ref().is_some_and(is_textual)
+                    || (self.body_blob.is_none() && undecoded_coding(&self.headers).is_none()))
+                .then_some(reason.as_str()),
             },
         }
     }
@@ -164,7 +173,7 @@ fn undecoded_coding(headers: &BTreeMap<String, String>) -> Option<String> {
         .any(|token| !token.is_empty() && !token.eq_ignore_ascii_case("identity"))
         .then(|| {
             format!(
-                "response Content-Encoding {coding:?} is not a coding the runtime decodes, so its body is bytes, {NOT_YET_A_VALUE}"
+                "response Content-Encoding {coding:?} is not a coding the runtime decodes, so its body is bytes, {NOT_A_VALUE}"
             )
         })
 }
@@ -190,10 +199,18 @@ fn bytes_kind(declared: Option<&str>, media_type: Option<&MediaType>) -> String 
 }
 
 fn bytes_reason(declared: Option<&str>, media_type: Option<&MediaType>) -> String {
-    format!("{}, {NOT_YET_A_VALUE}", bytes_kind(declared, media_type))
+    format!(
+        "{}, {NOT_A_VALUE}; set `{RESPONSE_CHARSET_EXTENSION}` on the step to read it as text",
+        bytes_kind(declared, media_type)
+    )
 }
 
-fn replayed_text(declared: Option<&str>, media_type: Option<&MediaType>, text: &str) -> BodySlot {
+fn replayed_text(
+    declared: Option<&str>,
+    media_type: Option<&MediaType>,
+    text: &str,
+    charset: Option<&str>,
+) -> BodySlot {
     match media_type {
         Some(media_type) if media_type.is_json() => match serde_json::from_str(text) {
             Ok(value) => BodySlot::present(value),
@@ -204,6 +221,7 @@ fn replayed_text(declared: Option<&str>, media_type: Option<&MediaType>, text: &
         Some(media_type) if is_textual(media_type) => {
             BodySlot::present(Value::String(text.to_owned()))
         }
+        _ if charset.is_some() => BodySlot::present(Value::String(text.to_owned())),
         _ => BodySlot::Unavailable {
             reason: bytes_reason(declared, media_type),
         },
@@ -242,7 +260,7 @@ fn decode_xml(charset: Option<&str>, body: &[u8]) -> Result<String, String> {
 }
 
 fn decode_labeled(label: &str, body: &[u8]) -> Result<String, String> {
-    let encoding = Encoding::for_label_no_replacement(label.as_bytes())
+    let encoding = charset_encoding(label)
         .ok_or_else(|| format!("response charset {label:?} is not a supported encoding label"))?;
     let byte_order_open = is_utf16(encoding) && !label.trim().eq_ignore_ascii_case(encoding.name());
     match Encoding::for_bom(body) {
@@ -318,7 +336,7 @@ mod tests {
         let headers = content_type
             .map(|value| BTreeMap::from([("content-type".to_owned(), value.to_owned())]))
             .unwrap_or_default();
-        Response::decoded(200, headers, body.to_vec(), Vec::new())
+        Response::decoded(200, headers, body.to_vec(), Vec::new(), None)
     }
 
     fn value(content_type: Option<&str>, body: &[u8]) -> Value {
@@ -458,16 +476,162 @@ mod tests {
     fn bytes_rows_name_why_the_body_is_not_a_value() {
         assert_eq!(
             reason(Some("image/png"), b"\x89PNG"),
-            "response body is bytes (image/png), which is not yet a readable value"
+            "response body is bytes (image/png), which is not a readable value; set `x-response-charset` on the step to read it as text"
         );
         assert_eq!(
             reason(None, b"{}"),
-            "response has no Content-Type header, so its body is bytes, which is not yet a readable value"
+            "response has no Content-Type header, so its body is bytes, which is not a readable value; set `x-response-charset` on the step to read it as text"
         );
         assert_eq!(
             reason(Some("json"), b"{}"),
-            "response Content-Type \"json\" is not a valid media type, so its body is bytes, which is not yet a readable value"
+            "response Content-Type \"json\" is not a valid media type, so its body is bytes, which is not a readable value; set `x-response-charset` on the step to read it as text"
         );
+    }
+
+    fn with_charset(content_type: Option<&str>, charset: &str, body: &[u8]) -> Response {
+        let headers = content_type
+            .map(|value| BTreeMap::from([("content-type".to_owned(), value.to_owned())]))
+            .unwrap_or_default();
+        Response::decoded(200, headers, body.to_vec(), Vec::new(), Some(charset))
+    }
+
+    fn unavailable(reason: &str) -> BodySlot {
+        BodySlot::Unavailable {
+            reason: reason.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_step_charset_reads_a_bytes_body_as_text() {
+        for content_type in [Some("application/octet-stream"), None, Some("json")] {
+            let response = with_charset(content_type, "utf-8", b"a,b\n1,2\n");
+            assert_eq!(
+                response.body_value,
+                BodySlot::present(json!("a,b\n1,2\n")),
+                "{content_type:?}"
+            );
+            assert!(response.body_blob.is_none(), "{content_type:?}");
+            assert_eq!(view_text(&response), "a,b\n1,2\n");
+        }
+        assert_eq!(
+            with_charset(Some("application/octet-stream"), "iso-8859-1", b"caf\xE9").body_value,
+            BodySlot::present(json!("caf\u{e9}"))
+        );
+        assert_eq!(
+            with_charset(Some("image/png"), "windows-1252", b"\x80").body_value,
+            BodySlot::present(json!("\u{20ac}"))
+        );
+        assert_eq!(
+            with_charset(None, "utf-16", b"\xFF\xFEh\0i\0").body_value,
+            BodySlot::present(json!("hi"))
+        );
+        assert_eq!(
+            with_charset(None, "utf-8", b"\xEF\xBB\xBFhi").body_value,
+            BodySlot::present(json!("hi"))
+        );
+        assert_eq!(
+            with_charset(None, "utf-8", b"{\"a\":1}").body_value,
+            BodySlot::present(json!("{\"a\":1}"))
+        );
+    }
+
+    #[test]
+    fn a_step_charset_fails_closed_on_bytes_it_cannot_decode() {
+        let invalid = with_charset(Some("application/octet-stream"), "utf-8", b"caf\xE9");
+        assert_eq!(
+            invalid.body_value,
+            unavailable("response body is not valid UTF-8 text")
+        );
+        assert!(invalid.body_blob.is_none());
+        assert!(matches!(
+            invalid.body_view(),
+            BodyView::Bytes {
+                descriptor: Some(_),
+                decode_error: Some("response body is not valid UTF-8 text")
+            }
+        ));
+        assert_eq!(
+            with_charset(None, "utf-16le", b"\0\xD8").body_value,
+            unavailable("response body is not valid UTF-16LE text")
+        );
+        assert_eq!(
+            with_charset(Some("image/png"), "klingon", b"x").body_value,
+            unavailable("response charset \"klingon\" is not a supported encoding label")
+        );
+        assert_eq!(
+            with_charset(None, "iso-8859-1", b"\xEF\xBB\xBFx").body_value,
+            unavailable(
+                "response body starts with a UTF-8 byte order mark, contradicting charset \"iso-8859-1\""
+            )
+        );
+        assert_eq!(
+            with_charset(None, "utf-16", b"h\0i\0").body_value,
+            unavailable(
+                "response charset \"utf-16\" does not fix a byte order and the body has no byte order mark"
+            )
+        );
+        assert_eq!(
+            with_charset(Some("application/octet-stream"), "utf-8", b"").body_value,
+            BodySlot::Absent
+        );
+    }
+
+    #[test]
+    fn a_step_charset_leaves_declared_and_coded_bodies_alone() {
+        assert_eq!(
+            with_charset(Some("application/json"), "iso-8859-1", b"{\"a\":1}").body_value,
+            BodySlot::present(json!({"a": 1}))
+        );
+        assert!(matches!(
+            with_charset(Some("application/json"), "utf-8", b"{").body_value,
+            BodySlot::Unavailable { reason } if reason.starts_with("response body is not valid JSON")
+        ));
+        assert_eq!(
+            with_charset(Some("text/plain"), "iso-8859-1", b"caf\xC3\xA9").body_value,
+            BodySlot::present(json!("caf\u{e9}"))
+        );
+        assert_eq!(
+            with_charset(Some("text/plain"), "utf-8", b"caf\xE9").body_value,
+            unavailable("response body is not valid UTF-8 text")
+        );
+        assert_eq!(
+            with_charset(
+                Some("application/xml"),
+                "iso-8859-1",
+                "<a>\u{e9}</a>".as_bytes()
+            )
+            .body_value,
+            BodySlot::present(json!("<a>\u{e9}</a>"))
+        );
+        assert_eq!(
+            with_charset(
+                Some("application/javascript; charset=iso-8859-1"),
+                "utf-8",
+                b"caf\xE9"
+            )
+            .body_value,
+            BodySlot::present(json!("caf\u{e9}"))
+        );
+        let headers = BTreeMap::from([
+            (
+                "Content-Type".to_owned(),
+                "application/octet-stream".to_owned(),
+            ),
+            ("Content-Encoding".to_owned(), "compress".to_owned()),
+        ]);
+        let coded = Response::decoded(200, headers, b"a,b".to_vec(), Vec::new(), Some("utf-8"));
+        assert_eq!(
+            coded.body_value,
+            unavailable("response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not a readable value")
+        );
+        assert!(coded.body_blob.is_none());
+        assert!(matches!(
+            coded.body_view(),
+            BodyView::Bytes {
+                decode_error: None,
+                ..
+            }
+        ));
     }
 
     fn with_coding(content_type: &str, coding: &str, body: &[u8]) -> BodySlot {
@@ -475,7 +639,7 @@ mod tests {
             ("Content-Type".to_owned(), content_type.to_owned()),
             ("Content-Encoding".to_owned(), coding.to_owned()),
         ]);
-        Response::decoded(200, headers, body.to_vec(), Vec::new()).body_value
+        Response::decoded(200, headers, body.to_vec(), Vec::new(), None).body_value
     }
 
     #[test]
@@ -484,7 +648,7 @@ mod tests {
             assert_eq!(
                 with_coding(content_type, "compress", b"{}"),
                 BodySlot::Unavailable {
-                    reason: "response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not yet a readable value".to_owned()
+                    reason: "response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not a readable value".to_owned()
                 },
                 "{content_type}"
             );
@@ -522,9 +686,9 @@ mod tests {
             None,
         ));
         assert_eq!(
-            Response::replayed(coded, Vec::new()).body_value,
+            Response::replayed(coded, Vec::new(), None).body_value,
             BodySlot::Unavailable {
-                reason: "response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not yet a readable value".to_owned()
+                reason: "response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not a readable value".to_owned()
             }
         );
     }
@@ -544,6 +708,7 @@ mod tests {
             BTreeMap::from([("Content-Type".to_owned(), "text/plain".to_owned())]),
             b"x".to_vec(),
             Vec::new(),
+            None,
         );
         assert_eq!(header.body_value, BodySlot::present(json!("x")));
     }
@@ -613,7 +778,7 @@ mod tests {
             ("Content-Encoding".to_owned(), "compress".to_owned()),
         ]);
         assert!(
-            Response::decoded(200, coded, b"\x1f\x9d".to_vec(), Vec::new())
+            Response::decoded(200, coded, b"\x1f\x9d".to_vec(), Vec::new(), None)
                 .body_blob
                 .is_none()
         );
@@ -682,25 +847,66 @@ mod tests {
         let latin = Response::replayed(
             recorded(Some("text/plain;charset=iso-8859-1"), Some("caf\u{e9}")),
             Vec::new(),
+            None,
         );
         assert_eq!(latin.body_value, BodySlot::present(json!("caf\u{e9}")));
         let json = Response::replayed(
             recorded(Some("application/json"), Some("{\"a\":1}")),
             Vec::new(),
+            None,
         );
         assert_eq!(json.body_value, BodySlot::present(json!({"a": 1})));
         let truncated = Response::replayed(
             recorded(Some("application/json"), Some("{\"a\"...")),
             Vec::new(),
+            None,
         );
         assert!(matches!(truncated.body_value, BodySlot::Unavailable { .. }));
-        let untyped = Response::replayed(recorded(None, Some("{}")), Vec::new());
+        let untyped = Response::replayed(recorded(None, Some("{}")), Vec::new(), None);
         assert_eq!(
             untyped.body_value,
             BodySlot::Unavailable {
-                reason: "response has no Content-Type header, so its body is bytes, which is not yet a readable value".to_owned()
+                reason: "response has no Content-Type header, so its body is bytes, which is not a readable value; set `x-response-charset` on the step to read it as text".to_owned()
             }
         );
+    }
+
+    #[test]
+    fn replay_keeps_a_charset_read_body_as_text_only_when_the_step_still_sets_it() {
+        for media_type in [Some("application/octet-stream"), None] {
+            let csv = recorded(media_type, Some("a,b\n1,2\n"));
+            assert_eq!(
+                Response::replayed(csv.clone(), Vec::new(), Some("utf-8")).body_value,
+                BodySlot::present(json!("a,b\n1,2\n")),
+                "{media_type:?}"
+            );
+            assert!(matches!(
+                Response::replayed(csv, Vec::new(), None).body_value,
+                BodySlot::Unavailable { reason } if reason.ends_with("set `x-response-charset` on the step to read it as text")
+            ));
+        }
+        assert_eq!(
+            Response::replayed(
+                recorded(Some("application/json"), Some("{\"a\":1}")),
+                Vec::new(),
+                Some("utf-8")
+            )
+            .body_value,
+            BodySlot::present(json!({"a": 1}))
+        );
+        let mut failed = recorded(Some("application/octet-stream"), None);
+        failed.body_blob = Some(BytesDescriptor::of(
+            b"caf\xE9",
+            Some("application/octet-stream".into()),
+            None,
+        ));
+        failed.body_error = Some("response body is not valid UTF-8 text".to_owned());
+        let replayed = Response::replayed(failed, Vec::new(), Some("utf-8"));
+        assert_eq!(
+            replayed.body_value,
+            unavailable("response body is not valid UTF-8 text")
+        );
+        assert!(replayed.body_blob.is_none());
     }
 
     #[test]
@@ -712,11 +918,11 @@ mod tests {
             Some("image/png".into()),
             None,
         ));
-        let replayed = Response::replayed(png.clone(), Vec::new());
+        let replayed = Response::replayed(png.clone(), Vec::new(), None);
         assert_eq!(
             replayed.body_value,
             BodySlot::Unavailable {
-                reason: "response body is bytes (image/png), which is not yet a readable value"
+                reason: "response body is bytes (image/png), which is not a readable value; set `x-response-charset` on the step to read it as text"
                     .to_owned()
             }
         );
@@ -733,16 +939,18 @@ mod tests {
         ));
         let mut failed = png.clone();
         failed.body_error = Some("response body is not valid UTF-8 text".to_owned());
-        assert!(Response::replayed(failed, Vec::new()).body_blob.is_none());
+        assert!(Response::replayed(failed, Vec::new(), None)
+            .body_blob
+            .is_none());
         png.body_error = Some("response body is not valid UTF-8 text".to_owned());
         assert_eq!(
-            Response::replayed(png, Vec::new()).body_value,
+            Response::replayed(png, Vec::new(), None).body_value,
             BodySlot::Unavailable {
                 reason: "response body is not valid UTF-8 text".to_owned()
             }
         );
         assert_eq!(
-            Response::replayed(recorded(Some("text/plain"), None), Vec::new()).body_value,
+            Response::replayed(recorded(Some("text/plain"), None), Vec::new(), None).body_value,
             BodySlot::Absent
         );
     }

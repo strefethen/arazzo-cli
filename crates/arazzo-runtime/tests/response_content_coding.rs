@@ -209,7 +209,7 @@ async fn an_undecoded_coding_is_unavailable_only_when_the_body_is_referenced() {
     assert_eq!(error.code(), "RUNTIME_VALUE_UNAVAILABLE", "{error}");
     assert_eq!(
         error.message,
-        "step fetch: output \"body\": $response.body: response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not yet a readable value"
+        "step fetch: output \"body\": $response.body: response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not a readable value"
     );
     let outputs = execute(
         &server,
@@ -301,7 +301,7 @@ async fn a_gzip_run_replays_from_its_trace() {
     assert_eq!(server.accept_encodings().len(), names.len());
     let expected = [
         Ok(json!({"greeting":"hello","n":[1,2]})),
-        Err("response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not yet a readable value"),
+        Err("response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not a readable value"),
     ];
     for ((name, record), expected) in names.into_iter().zip(recorded).zip(expected) {
         let replayed = builder(&server.base_url, spec(name, body_outputs()))

@@ -635,6 +635,7 @@ mod tests {
             BTreeMap::from([("content-type".to_owned(), "application/xml".to_owned())]),
             body,
             Vec::new(),
+            None,
         );
         let eval = ExpressionEvaluator::new(EvalContext {
             response_body: response.body_value.clone(),

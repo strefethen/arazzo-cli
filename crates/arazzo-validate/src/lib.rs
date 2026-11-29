@@ -18,6 +18,7 @@ mod async_applicability;
 mod expressions;
 mod operation_id_target;
 mod request_body;
+mod response_charset;
 mod step_dependencies;
 mod step_targets;
 mod version;
@@ -198,6 +199,8 @@ pub enum ValidationErrorKind {
     /// does not describe. Warning severity, promoted to error only under
     /// `--strict`.
     InvalidRequestBody,
+    /// A step's `x-response-charset` extension that is not a supported label.
+    InvalidResponseCharset,
 }
 
 impl ValidationErrorKind {
@@ -226,6 +229,7 @@ impl ValidationErrorKind {
             Self::InvalidIdentifier => "invalidIdentifier",
             Self::UnknownField => "unknownField",
             Self::InvalidRequestBody => "invalidRequestBody",
+            Self::InvalidResponseCharset => "invalidResponseCharset",
         }
     }
 }
@@ -1334,16 +1338,6 @@ fn collect_diagnostics(spec: &ArazzoSpec, provenance: &ResolutionProvenance) -> 
                 diagnostics.push(diag);
             }
 
-            if step.target.is_none() {
-                diagnostics.push(Diagnostic {
-                    severity: Severity::Error,
-                    kind: ValidationErrorKind::InvalidStepTarget,
-                    path: step_path.clone(),
-                    message: format!(
-                        "{step_path} must have operationId, operationPath, channelPath, or workflowId"
-                    ),
-                });
-            }
             step_targets::check(
                 step,
                 &step_path,
@@ -1370,6 +1364,7 @@ fn collect_diagnostics(spec: &ArazzoSpec, provenance: &ResolutionProvenance) -> 
             }
 
             async_applicability::check(spec, wf_idx, step_idx, step, &step_path, &mut diagnostics);
+            response_charset::check(step, &step_path, &mut diagnostics);
             for (dependency_idx, dependency) in step.depends_on.iter().enumerate() {
                 let dependency_path = format!("{step_path}.dependsOn[{dependency_idx}]");
                 match classify_step_dependency(dependency) {

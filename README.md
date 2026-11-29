@@ -463,6 +463,22 @@ Action `name` fields are literal strings; component reuse uses `reference` and r
 
 Starting with v0.8.0, required-expression fields such as outputs and Selector/Criterion contexts reject standalone `$response.body.status` with `invalidExpression` and pointer guidance. Use `$response.body#/status` when selection is intended. Literal-capable Parameter/payload fields preserve ordinary unbraced text such as `$USD` or `$response.body.status` as literal strings; `{$response.body#/status}` embeds a selection in text. Only `{$` opens an embedded expression; other braces are literal. This is separate from simple conditions: `$response.body.status == 'active'` and `$response.body.items[0].id == 7` use valid property/index operators. Filters and wildcards require a Selector Object or typed criterion where that field permits one; they have no general pointer replacement.
 
+**Response bodies by media type:** `$response.body` follows the response's `Content-Type`. JSON is parsed; XML, `text/*`, `application/x-www-form-urlencoded` and any type with a `charset` parameter are text. Anything else, including no `Content-Type` or one that does not parse, is bytes: a whole `$response.body` output carries it, but a criterion, pointer or `{}` interpolation over it fails with `RUNTIME_VALUE_UNAVAILABLE`. When a server sends text under such a type (CSV as `application/octet-stream`, say), set the arazzo-cli extension `x-response-charset` on the step to read it as text in that charset:
+
+```yaml
+- stepId: download
+  operationId: getReport
+  x-response-charset: utf-8
+  successCriteria:
+    - context: $response.body
+      condition: "^id,name"
+      type: regex
+  outputs:
+    csv: $response.body
+```
+
+The decode is strict: bytes invalid for the charset fail with `RUNTIME_VALUE_UNAVAILABLE`, never a lossy string. The field changes nothing for a response the table already reads as text or JSON, and the text it yields is not bytes, so `--output-file` cannot save it.
+
 **Not implemented:**
 - `$response.query.<name>` and `$response.path.<name>` are listed by the specification but not resolved by arazzo-cli — they evaluate to `null`. Only `$response.header.<name>` and `$response.body...` are supported on `$response`.
 - `$message.header.<name>` and `$message.payload...` are populated only by AsyncAPI receive steps on Kafka (see [AsyncAPI: Kafka receive](#asyncapi-kafka-receive)); against an HTTP response both evaluate to `null`, not the response's own header/body (use `$response.*` for that).

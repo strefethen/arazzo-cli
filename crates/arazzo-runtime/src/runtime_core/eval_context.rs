@@ -110,6 +110,7 @@ mod tests {
             ]),
             br#"{"a":1}"#.to_vec(),
             Vec::new(),
+            None,
         );
         let first = base(&engine, &vars, Some(&response));
         let second = base(&engine, &vars, Some(&response));
@@ -126,7 +127,7 @@ mod tests {
         assert!(Arc::ptr_eq(left, right));
         assert_eq!(**left, json!({"a": 1}));
         assert_shared(&absent, &first);
-        let bytes = Response::decoded(200, BTreeMap::new(), vec![255], Vec::new());
+        let bytes = Response::decoded(200, BTreeMap::new(), vec![255], Vec::new(), None);
         assert!(matches!(bytes.body_value, BodySlot::Unavailable { .. }));
         assert_eq!(
             base(&engine, &vars, Some(&bytes)).response_body,
