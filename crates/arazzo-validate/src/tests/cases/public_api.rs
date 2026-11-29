@@ -154,6 +154,10 @@ workflows:
                 ValidationErrorKind::InvalidResponseCharset,
                 "invalidResponseCharset",
             ),
+            (
+                ValidationErrorKind::NonTextualResponseBody,
+                "nonTextualResponseBody",
+            ),
         ];
 
         for (kind, expected) in cases {

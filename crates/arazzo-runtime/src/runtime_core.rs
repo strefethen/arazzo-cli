@@ -81,6 +81,7 @@ mod replay_projection;
 mod request_admission;
 mod request_body;
 mod response_body;
+mod response_media_lint;
 mod run_record;
 mod source_document;
 mod state;
@@ -144,6 +145,7 @@ use payload::{
 use regex_cache::RegexCache;
 use replay::{ReplayKey, ReplayState};
 use response_body::{truncate_with_ellipsis, BodyView};
+pub use response_media_lint::{response_body_media_warnings, ResponseBodyMediaWarning};
 pub use run_record::{RunRequestMetadata, RunResponseMetadata, RunStepOutcome, RunStepRecord};
 pub use source_document::SourceDocumentLoader;
 pub use state::Engine;

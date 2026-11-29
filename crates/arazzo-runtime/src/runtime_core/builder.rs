@@ -199,30 +199,15 @@ impl EngineBuilder {
         let mut source_ops = OperationIndex::default();
         let mut source_documents = BTreeMap::new();
         for sd in &self.spec.source_descriptions {
-            if let Some(bound) = documents.bind(sd)? {
-                let root = arazzo_spec::parse_yaml_value(&bound.data).map_err(|err| {
-                    RuntimeError::new(
-                        RuntimeErrorKind::SourceDescriptionParse,
-                        format!(
-                            "sourceDescription \"{}\": parsing OpenAPI document \"{}\": {err}",
-                            sd.name, bound.label
-                        ),
-                    )
-                })?;
-                let base = operation_target::derive_servers_base(&root, sd, &bound.label)?;
+            if let Some(bound) = operation_target::bind_openapi(&mut documents, sd)? {
+                let base = operation_target::derive_servers_base(&bound.root, sd, &bound.label)?;
                 let origin = OperationOrigin::Source {
                     name: sd.name.clone(),
                     path: bound.label.clone(),
                 };
-                operation_target::index_operations(&root, &origin, &mut source_ops);
+                operation_target::index_operations(&bound.root, &origin, &mut source_ops);
                 source_bases.insert(sd.name.clone(), base);
-                source_documents.insert(
-                    sd.name.clone(),
-                    operation_target::BoundOpenApi {
-                        root,
-                        label: bound.label,
-                    },
-                );
+                source_documents.insert(sd.name.clone(), bound);
             }
         }
 

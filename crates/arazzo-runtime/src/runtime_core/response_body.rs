@@ -34,7 +34,7 @@ impl Response {
         let body: Arc<[u8]> = body.into();
         let textual = media_type
             .as_ref()
-            .filter(|media_type| is_textual(media_type));
+            .filter(|media_type| media_type.is_textual());
         let (body_value, body_blob) = if body.is_empty() {
             (BodySlot::Absent, None)
         } else if let Some(reason) = undecoded_coding(&headers) {
@@ -135,7 +135,7 @@ impl Response {
                         )
                     }),
                 },
-                decode_error: (self.media_type.as_ref().is_some_and(is_textual)
+                decode_error: (self.media_type.as_ref().is_some_and(MediaType::is_textual)
                     || (self.body_blob.is_none() && undecoded_coding(&self.headers).is_none()))
                 .then_some(reason.as_str()),
             },
@@ -178,14 +178,6 @@ fn undecoded_coding(headers: &BTreeMap<String, String>) -> Option<String> {
         })
 }
 
-fn is_textual(media_type: &MediaType) -> bool {
-    media_type.is_json()
-        || media_type.is_xml()
-        || media_type.is_text()
-        || media_type.is_form_urlencoded()
-        || media_type.charset().is_some()
-}
-
 fn bytes_kind(declared: Option<&str>, media_type: Option<&MediaType>) -> String {
     match (declared, media_type) {
         (None, _) => "response has no Content-Type header, so its body is bytes".to_owned(),
@@ -218,7 +210,7 @@ fn replayed_text(
                 reason: json_reason(media_type, &err),
             },
         },
-        Some(media_type) if is_textual(media_type) => {
+        Some(media_type) if media_type.is_textual() => {
             BodySlot::present(Value::String(text.to_owned()))
         }
         _ if charset.is_some() => BodySlot::present(Value::String(text.to_owned())),

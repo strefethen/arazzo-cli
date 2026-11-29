@@ -224,7 +224,7 @@ pub fn validate_spec(
         output::validate_error(path, err, code)
     };
     match arazzo_validate::parse_with_diagnostics(path) {
-        Ok((spec, warnings)) => {
+        Ok((spec, mut warnings)) => {
             let mut errors = Vec::new();
             if spec
                 .workflows
@@ -251,6 +251,19 @@ pub fn validate_spec(
                     }
                 }
             }
+            warnings.extend(
+                arazzo_runtime::response_body_media_warnings(&spec, Path::new(path).parent())
+                    .into_iter()
+                    .map(|warning| arazzo_validate::Diagnostic {
+                        severity: arazzo_validate::Severity::Warning,
+                        kind: arazzo_validate::ValidationErrorKind::NonTextualResponseBody,
+                        path: format!(
+                            "workflows[{}].steps[{}]",
+                            warning.workflow_index, warning.step_index
+                        ),
+                        message: warning.message,
+                    }),
+            );
             if global.strict && !warnings.is_empty() {
                 Err(failure(&promote_warnings(errors, warnings)))
             } else if !errors.is_empty() {

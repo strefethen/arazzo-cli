@@ -74,6 +74,18 @@ impl MediaType {
         self.is("multipart", "form-data")
     }
 
+    pub fn is_textual(&self) -> bool {
+        self.is_json()
+            || self.is_xml()
+            || self.is_text()
+            || self.is_form_urlencoded()
+            || self.charset().is_some()
+    }
+
+    pub fn is_range(&self) -> bool {
+        self.type_ == "*" || self.subtype == "*"
+    }
+
     fn is(&self, type_: &str, subtype: &str) -> bool {
         self.type_ == type_ && self.subtype == subtype
     }
@@ -246,6 +258,45 @@ mod tests {
         assert!(multipart.is_multipart_form_data());
         assert_eq!(multipart.boundary(), Some("a b;c"));
         assert!(!is_multipart_form_data("multipart/mixed; boundary=x"));
+    }
+
+    #[test]
+    fn textual_media_types_are_the_ones_the_runtime_reads_as_text() {
+        for text in [
+            "application/json",
+            "application/problem+json",
+            "application/atom+xml",
+            "text/xml",
+            "text/csv",
+            "application/x-www-form-urlencoded",
+            "application/octet-stream; charset=utf-8",
+            "image/svg+xml",
+        ] {
+            assert!(parsed(text).is_textual(), "{text}");
+        }
+        for text in [
+            "application/octet-stream",
+            "application/pdf",
+            "image/png",
+            "multipart/form-data; boundary=x",
+            "application/x-ndjson",
+        ] {
+            assert!(!parsed(text).is_textual(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_wildcard_type_or_subtype_is_a_range() {
+        for text in ["*/*", "application/*", "image/*; q=0.5"] {
+            assert!(parsed(text).is_range(), "{text}");
+        }
+        for text in [
+            "application/octet-stream",
+            "text/plain",
+            "application/x-star*",
+        ] {
+            assert!(!parsed(text).is_range(), "{text}");
+        }
     }
 
     #[test]

@@ -96,141 +96,20 @@ impl Engine {
         &self,
         operation_id: &str,
     ) -> Result<ResolvedOperation, RuntimeError> {
-        match classify_operation_id(operation_id) {
-            OperationIdTarget::SourceQualified {
-                source_name,
-                operation_id: name,
-            } => self.resolve_in_source(operation_id, source_name, name),
-            OperationIdTarget::Bare(name) => self.resolve_bare(operation_id, name),
-            OperationIdTarget::Malformed(reason) => Err(RuntimeError::new(
-                RuntimeErrorKind::UnsupportedOperationIdForm,
-                format!(
-                    "operationId \"{operation_id}\" {reason}; supported forms are \
-                     {SUPPORTED_OPERATION_ID_FORMS}"
-                ),
-            )),
-        }
-    }
-
-    /// Resolves `$sourceDescriptions.<name>.<operationId>` against that one
-    /// Source Description and no other. Unclaimed provided documents cannot
-    /// satisfy or override a qualified target.
-    fn resolve_in_source(
-        &self,
-        target: &str,
-        source_name: &str,
-        operation_id: &str,
-    ) -> Result<ResolvedOperation, RuntimeError> {
-        let index = &self.inner.index;
-        let source = index
-            .spec
-            .source_descriptions
-            .iter()
-            .find(|sd| sd.name == source_name)
-            .ok_or_else(|| {
-                RuntimeError::new(
-                    RuntimeErrorKind::SourceDescriptionNotFound,
-                    format!(
-                        "sourceDescription \"{source_name}\" referenced by operationId \
-                         \"{target}\" was not found"
-                    ),
-                )
-            })?;
-        // The declared `type` decides this, never the url text. The two
-        // non-openapi types are refused for different reasons, so they get
-        // different messages.
-        //
-        // An arazzo source is the specification's own limit. Step Object,
-        // `operationId`: *"The name of an existing, resolvable operation"*,
-        // while `workflowId` is what *"MUST be specified using a Runtime
-        // Expression"* when *"the referenced workflow is contained within an
-        // arazzo type sourceDescription"*. An arazzo document holds workflows,
-        // so no operationId can name one and the remedy is a different field,
-        // not a different runtime.
-        if source.type_ == SourceType::Arazzo {
-            return Err(RuntimeError::new(
-                RuntimeErrorKind::UnsupportedSourceDescriptionType,
-                format!(
-                    "operationId \"{target}\" names sourceDescription \"{source_name}\", whose \
-                     type is \"{declared}\"; an arazzo source describes workflows rather than \
-                     operations, so the specification does not let an operationId reference one \
-                     — workflowId is the specification-correct field for workflow references, but \
-                     cross-document workflow references are unsupported by this runtime",
-                    declared = source.type_,
-                ),
-            ));
-        }
-        // Any other non-openapi type is this runtime's limit, not the
-        // specification's: v1.1.0 shows `operationId:
-        // $sourceDescriptions.asyncOrderApi.placeOrder` in its own async step
-        // example, so an asyncapi source naming an operation is conformant
-        // Arazzo. Nothing here implements AsyncAPI transport, and the message
-        // says whose limit it is.
-        if source.type_ != SourceType::OpenApi {
-            return Err(RuntimeError::new(
-                RuntimeErrorKind::UnsupportedSourceDescriptionType,
-                format!(
-                    "operationId \"{target}\" names sourceDescription \"{source_name}\", whose \
-                     type is \"{declared}\"; this runtime resolves an operationId only against a \
-                     source of type \"{expected}\"",
-                    declared = source.type_,
-                    expected = SourceType::OpenApi,
-                ),
-            ));
-        }
-        let base = index
+        let entry = self.operation_lookup().by_operation_id(operation_id)?;
+        let source_name = entry.origin.source_name();
+        let base = self
+            .inner
+            .index
             .source_bases
             .get(source_name)
-            .cloned()
             .ok_or_else(|| {
                 RuntimeError::new(
                     RuntimeErrorKind::InternalError,
                     format!("sourceDescription \"{source_name}\" has no effective request base"),
                 )
             })?;
-        match index.source_ops.in_source(source_name, operation_id) {
-            OperationMatch::One(entry) => resolved_operation(target, entry, &base),
-            OperationMatch::Missing => Err(RuntimeError::new(
-                RuntimeErrorKind::OperationIdNotFound,
-                format!(
-                    "operationId \"{operation_id}\" was not found in sourceDescription \
-                     \"{source_name}\", named by \"{target}\""
-                ),
-            )),
-            OperationMatch::Ambiguous(entries) => Err(ambiguous_operation_id(target, &entries)),
-        }
-    }
-
-    /// Resolves an unqualified `operationId`.
-    ///
-    /// Step Object, `operationId`: *"If multiple (non arazzo type)
-    /// sourceDescriptions are defined, then the operationId MUST be specified
-    /// using a Runtime Expression […] to avoid ambiguity or potential
-    /// clashes."* The refusal below counts the sources the document declares
-    /// rather than checking whether this particular id happens to be unique in
-    /// the documents indexed today — otherwise a step keeps working until a
-    /// second document starts defining the same name, and then silently
-    /// changes which server it targets.
-    fn resolve_bare(
-        &self,
-        target: &str,
-        operation_id: &str,
-    ) -> Result<ResolvedOperation, RuntimeError> {
-        let index = &self.inner.index;
-        let sources: Vec<&str> = index
-            .spec
-            .source_descriptions
-            .iter()
-            .filter(|sd| sd.type_ != SourceType::Arazzo)
-            .map(|sd| sd.name.as_str())
-            .collect();
-        match sources.as_slice() {
-            [source] => self.resolve_in_source(target, source, operation_id),
-            [] => Err(RuntimeError::new(RuntimeErrorKind::OperationIdNotFound,
-                format!("operationId \"{operation_id}\" has no declared operation source; provided OpenAPI documents must bind to a sourceDescription"))),
-            _ => Err(RuntimeError::new(RuntimeErrorKind::OperationIdAmbiguous,
-                format!("operationId \"{target}\" is unqualified, but {} non-arazzo sourceDescriptions are defined ({}); name the source with \"$sourceDescriptions.<name>.{target}\"", sources.len(), sources.join(", ")))),
-        }
+        resolved_operation(operation_id, &entry, base)
     }
 
     #[cfg(test)]
@@ -1033,31 +912,4 @@ pub(crate) struct PreparedRequest {
     pub trace_request: TraceRequest,
     presentation: TraceRequest,
     pub warnings: Vec<String>,
-}
-
-/// The refusal for an `operationId` that more than one indexed document
-/// defines.
-///
-/// Naming every definition is the point: the previous index kept only the last
-/// one indexed, so a clash between two documents was invisible until the
-/// request arrived at the wrong host.
-fn ambiguous_operation_id(target: &str, entries: &[&OperationEntry]) -> RuntimeError {
-    // Deduplicated, because one document defining the same operationId under
-    // two paths is a real case and naming that document twice reads as a bug
-    // in the message rather than a clash inside the document.
-    let mut origins: Vec<String> = Vec::with_capacity(entries.len());
-    for origin in entries.iter().map(|entry| entry.origin.describe()) {
-        if !origins.contains(&origin) {
-            origins.push(origin);
-        }
-    }
-    RuntimeError::new(
-        RuntimeErrorKind::OperationIdAmbiguous,
-        format!(
-            "operationId \"{target}\" is defined {count} times ({origins}); it does not name one \
-             operation",
-            count = entries.len(),
-            origins = origins.join(", "),
-        ),
-    )
 }

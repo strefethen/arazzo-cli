@@ -31,6 +31,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.10.0; set `x-response-charset: utf-8` on the step to read it again. The
   bytes reason now names the field: "... which is not a readable value; set
   `x-response-charset` on the step to read it as text".
+- **`validate` warns before a bytes body is read as text** — when a step reads
+  `$response.body` as text (a criterion context or condition, a JSON Pointer
+  into it, `{}` interpolation, or a Selector Object context) from an operation
+  whose OpenAPI document declares only non-textual success responses, and the
+  step does not set `x-response-charset`, `validate` reports a
+  `nonTextualResponseBody` warning naming the step, the declared media types
+  and the field to set. `--strict` makes it an error. The check reads the
+  `2XX` responses (`default` when there are none) and treats a response with
+  no `content`, a media type range such as `*/*`, or any textual type as
+  readable. A body mapped whole to an output is not a text read. Source
+  descriptions are bound the way `run` binds them, local files only; one that
+  cannot be loaded, or an operation that cannot be resolved, produces no
+  warning.
 
 ## [0.10.0] - 2026-11-26
 
