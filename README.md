@@ -76,6 +76,7 @@ Operation targets use standard Arazzo syntax: an `operationId`, or a source-desc
 - [VS Code Debugger](#vs-code-debugger)
 - [Expression Language](#expression-language)
   - [Specification Conformance: Extensions and Gaps](#specification-conformance-extensions-and-gaps)
+  - [Extension: `x-response-charset`](#x-response-charset)
 - [How It Works](#how-it-works)
 - [Parallel Execution](#parallel-execution)
 - [Success Criteria](#success-criteria)
@@ -258,7 +259,7 @@ Abbreviated structure (not a complete replayable artifact; the tool version refl
 ```json
 {
   "schemaVersion": "trace.v2",
-  "tool": { "name": "arazzo", "version": "0.10.0" },
+  "tool": { "name": "arazzo", "version": "0.11.0" },
   "run": {
     "workflowId": "status-check",
     "status": "success",
@@ -463,21 +464,7 @@ Action `name` fields are literal strings; component reuse uses `reference` and r
 
 Starting with v0.8.0, required-expression fields such as outputs and Selector/Criterion contexts reject standalone `$response.body.status` with `invalidExpression` and pointer guidance. Use `$response.body#/status` when selection is intended. Literal-capable Parameter/payload fields preserve ordinary unbraced text such as `$USD` or `$response.body.status` as literal strings; `{$response.body#/status}` embeds a selection in text. Only `{$` opens an embedded expression; other braces are literal. This is separate from simple conditions: `$response.body.status == 'active'` and `$response.body.items[0].id == 7` use valid property/index operators. Filters and wildcards require a Selector Object or typed criterion where that field permits one; they have no general pointer replacement.
 
-**Response bodies by media type:** `$response.body` follows the response's `Content-Type`. JSON is parsed; XML, `text/*`, `application/x-www-form-urlencoded` and any type with a `charset` parameter are text. Anything else, including no `Content-Type` or one that does not parse, is bytes: a whole `$response.body` output carries it, but a criterion, pointer or `{}` interpolation over it fails with `RUNTIME_VALUE_UNAVAILABLE`. When a server sends text under such a type (CSV as `application/octet-stream`, say), set the arazzo-cli extension `x-response-charset` on the step to read it as text in that charset:
-
-```yaml
-- stepId: download
-  operationId: getReport
-  x-response-charset: utf-8
-  successCriteria:
-    - context: $response.body
-      condition: "^id,name"
-      type: regex
-  outputs:
-    csv: $response.body
-```
-
-The decode is strict: bytes invalid for the charset fail with `RUNTIME_VALUE_UNAVAILABLE`, never a lossy string. The field changes nothing for a response the table already reads as text or JSON, and the text it yields is not bytes, so `--output-file` cannot save it.
+**Response bodies by media type:** `$response.body` follows the response's `Content-Type`. JSON is parsed; XML, `text/*`, `application/x-www-form-urlencoded` and any type with a `charset` parameter are text. Anything else, including no `Content-Type` or one that does not parse, is bytes: a whole `$response.body` output carries it, but a criterion, pointer or `{}` interpolation over it fails with `RUNTIME_VALUE_UNAVAILABLE`. When a server sends text under such a type (CSV as `application/octet-stream`, say), set [`x-response-charset`](#x-response-charset) on the step to read it as text.
 
 **Not implemented:**
 - `$response.query.<name>` and `$response.path.<name>` are listed by the specification but not resolved by arazzo-cli — they evaluate to `null`. Only `$response.header.<name>` and `$response.body...` are supported on `$response`.
@@ -546,6 +533,46 @@ Bare paths, absolute request URLs, source/path shortcuts, and method prefixes ar
   ```
 
   The `$self` is what binds it, and the request resolves against that document's own `servers`. `--openapi` alone is not enough for an absolute url: a provided document with no `$self` answers only to the path it was read from, which binds a relative url. A URL that matches no document is rejected.
+
+<a id="x-response-charset"></a>
+### Extension: `x-response-charset`
+
+`x-response-charset` is a field you can add to a step. It is an arazzo-cli extension, not part of Arazzo, and other Arazzo tools may ignore it. It tells arazzo-cli to read a response body as text in the named charset when the body would otherwise be bytes.
+
+Use it when a server sends text under a media type that does not say it is text: a CSV download or release asset served as `application/octet-stream`, a response with no `Content-Type`, or one whose `Content-Type` does not parse. Since 0.10.0 such a body is bytes, and a criterion, JSON Pointer or `{}` interpolation over it fails with `RUNTIME_VALUE_UNAVAILABLE`.
+
+```yaml
+- stepId: download
+  operationId: downloadScores
+  x-response-charset: utf-8
+  successCriteria:
+    - condition: $statusCode == 200
+    - context: $response.body
+      condition: "^date,home,away"
+      type: regex
+  outputs:
+    csv: $response.body
+```
+
+With the field, `$response.body` is the decoded CSV: the regex runs against the text and `outputs.csv` is a string. Without it, the regex criterion fails the step.
+
+- **Labels:** any [WHATWG encoding label](https://encoding.spec.whatwg.org/#names-and-labels), such as `utf-8`, `iso-8859-1` or `windows-1252`, except the labels that map to the `replacement` encoding, such as `iso-2022-kr`. A byte order mark and UTF-16 follow the same rules as a `charset` parameter on `Content-Type`.
+- **Strict:** bytes that are not valid in the charset fail the step with `RUNTIME_VALUE_UNAVAILABLE` and a "not valid ... text" reason. Nothing is decoded lossily, and the body is never sniffed.
+- **What it does not change:** a JSON, XML, `text/*`, `application/x-www-form-urlencoded` or `charset`-carrying response reads exactly as it does without the field. A body with a `Content-Encoding` the runtime does not decode stays bytes. On a `workflowId` or `channelPath` step the field has no effect.
+- **Text, not bytes:** the decoded body is a string, so `run --output-file` cannot save it. Leave the field off to download a file as bytes.
+- **Traces and replay:** a trace records the body as text, and `replay` reads it back as text while the step still sets the field.
+
+Without the field, the failure reason names the fix: "response body is bytes (application/octet-stream), which is not a readable value; set `x-response-charset` on the step to read it as text". If the step has an `onFailure` retry, the unreadable body is retried like any other failure and the final `--json` error is `RUNTIME_RETRY_LIMIT_EXCEEDED`; the hint is then in the `--trace` file, as the first attempt's `error`.
+
+`validate` reports:
+
+| Diagnostic | Severity | When |
+|---|---|---|
+| `invalidResponseCharset` | error | The value is not a string, or is not a supported label. |
+| `invalidResponseCharset` | warning | The field is on a `workflowId` or `channelPath` step, which receives no HTTP response. |
+| `nonTextualResponseBody` | warning | The step reads `$response.body` as text, does not set the field, and its operation declares only non-textual success responses. |
+
+`nonTextualResponseBody` looks at a criterion context or condition, a JSON Pointer into the body, `{}` interpolation and a Selector Object context, in the step's own `successCriteria`, `onSuccess` and `onFailure` criteria and outputs. It does not scan the workflow-level `successActions` or `failureActions` a step inherits. It reads the operation's `2XX` responses (`default` when there are none); a response with no `content` (such as `204`), a range such as `*/*`, or any textual type means no warning. A whole `$response.body` output is not a text read. Only local source descriptions are read; one that cannot be loaded, or an operation that cannot be resolved, produces no warning. `--strict` turns the warning into an error. The MCP `validate_spec` tool does not run this check; it does report `invalidResponseCharset`.
 
 ## How It Works
 

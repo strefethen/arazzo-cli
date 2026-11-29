@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-29
+
+Read text that a server labels as bytes: `x-response-charset` makes CSV served as `application/octet-stream` readable again, and `validate` warns before a run fails on it.
+
+**Upgrade if** a workflow broke on 0.10.0 because it reads CSV or other text
+served as `application/octet-stream`, with no `Content-Type`, or under a type
+that does not parse. If CI runs `validate --strict`, run it once first: the new
+warning becomes an error there.
+
+- **`x-response-charset`** — set `x-response-charset: utf-8` on a step and its bytes response reads as strict text, so criteria, `{}` interpolation and outputs see a string. It is an arazzo-cli extension, not Arazzo; see [the README section](https://github.com/strefethen/arazzo-cli/blob/v0.11.0/README.md#x-response-charset).
+- **`validate` catches it first** — a new `nonTextualResponseBody` warning names a step that reads `$response.body` as text from an operation that declares only non-textual success responses. `--strict` makes it an error.
+- **The error names the fix** — the `RUNTIME_VALUE_UNAVAILABLE` reason for a bytes body now ends with "set `x-response-charset` on the step to read it as text". Scripts that match the old wording need updating.
+
 ### Added
 
 - **A step can read a bytes response as text** — `x-response-charset: <label>`
@@ -30,7 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CSV as `application/octet-stream`, was readable in 0.9.0 and is bytes since
   0.10.0; set `x-response-charset: utf-8` on the step to read it again. The
   bytes reason now names the field: "... which is not a readable value; set
-  `x-response-charset` on the step to read it as text".
+  `x-response-charset` on the step to read it as text". The reason for an
+  undecoded `Content-Encoding` drops the word "yet" and names no field.
+  With an `onFailure` retry on the step, an unreadable body is retried like
+  any other failure, so the final `--json` error is
+  `RUNTIME_RETRY_LIMIT_EXCEEDED`; the `x-response-charset` hint is then in the
+  `--trace` file, as the first attempt's `error`.
 - **`validate` warns before a bytes body is read as text** — when a step reads
   `$response.body` as text (a criterion context or condition, a JSON Pointer
   into it, `{}` interpolation, or a Selector Object context) from an operation
@@ -40,10 +58,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the field to set. `--strict` makes it an error. The check reads the
   `2XX` responses (`default` when there are none) and treats a response with
   no `content`, a media type range such as `*/*`, or any textual type as
-  readable. A body mapped whole to an output is not a text read. Source
-  descriptions are bound the way `run` binds them, local files only; one that
-  cannot be loaded, or an operation that cannot be resolved, produces no
-  warning.
+  readable, so an operation that also declares a success response with no
+  content, such as `204`, gets no warning. A body mapped whole to an output is
+  not a text read. Only the step's own `successCriteria`, `onSuccess` and
+  `onFailure` criteria and outputs are scanned, not the workflow-level
+  `successActions` or `failureActions` the step inherits. Source descriptions
+  are bound the way `run` binds them, local files only; one that cannot be
+  loaded, or an operation that cannot be resolved, produces no warning. The
+  MCP `validate_spec` tool does not run this check.
 
 ## [0.10.0] - 2026-11-26
 
