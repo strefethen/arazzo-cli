@@ -45,7 +45,7 @@ impl Row {
     }
 }
 
-const ROWS: [Row; 14] = [
+const ROWS: [Row; 15] = [
     Row {
         content_type: Some("application/json"),
         body: SPACED_JSON.as_bytes(),
@@ -87,6 +87,11 @@ const ROWS: [Row; 14] = [
         latin: false,
     },
     Row {
+        content_type: Some("application/octet-stream; charset=utf-8"),
+        body: CSV.as_bytes(),
+        latin: false,
+    },
+    Row {
         content_type: Some("image/png"),
         body: b"\x89PNG\r\n\x1a\nid",
         latin: false,
@@ -119,35 +124,37 @@ const ROWS: [Row; 14] = [
 ];
 
 const EXPECTED_MATRIX: &str = "\
-Content-Type                      | charset | regex, context $response.body     | regex, context omitted            | output $response.body             | payload {$steps.read.outputs.value}
-application/json                  | none    | json                              | RUN_SPEC_VALIDATION/context       | json                              | json
-application/json                  | utf-8   | json                              | RUN_SPEC_VALIDATION/context       | json                              | json
-application/problem+json          | none    | json                              | RUN_SPEC_VALIDATION/context       | json                              | json
-application/problem+json          | utf-8   | json                              | RUN_SPEC_VALIDATION/context       | json                              | json
-text/plain                        | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-text/plain                        | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-text/csv                          | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-text/csv                          | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-text/plain; charset=iso-8859-1    | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-text/plain; charset=iso-8859-1    | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-application/xml                   | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-application/xml                   | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-application/x-www-form-urlencoded | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-application/x-www-form-urlencoded | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-application/octet-stream          | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
-application/octet-stream          | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-image/png                         | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
-image/png                         | utf-8   | RUNTIME_VALUE_UNAVAILABLE/invalid | RUN_SPEC_VALIDATION/context       | RUNTIME_VALUE_UNAVAILABLE/invalid | RUNTIME_VALUE_UNAVAILABLE/invalid
-application/pdf                   | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
-application/pdf                   | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-application/zip                   | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
-application/zip                   | utf-8   | RUNTIME_VALUE_UNAVAILABLE/invalid | RUN_SPEC_VALIDATION/context       | RUNTIME_VALUE_UNAVAILABLE/invalid | RUNTIME_VALUE_UNAVAILABLE/invalid
-application/x-ndjson              | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
-application/x-ndjson              | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-(no Content-Type)                 | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
-(no Content-Type)                 | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
-csv                               | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
-csv                               | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+Content-Type                            | charset | regex, context $response.body     | regex, context omitted            | output $response.body             | payload {$steps.read.outputs.value}
+application/json                        | none    | json                              | RUN_SPEC_VALIDATION/context       | json                              | json
+application/json                        | utf-8   | json                              | RUN_SPEC_VALIDATION/context       | json                              | json
+application/problem+json                | none    | json                              | RUN_SPEC_VALIDATION/context       | json                              | json
+application/problem+json                | utf-8   | json                              | RUN_SPEC_VALIDATION/context       | json                              | json
+text/plain                              | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+text/plain                              | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+text/csv                                | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+text/csv                                | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+text/plain; charset=iso-8859-1          | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+text/plain; charset=iso-8859-1          | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+application/xml                         | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+application/xml                         | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+application/x-www-form-urlencoded       | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+application/x-www-form-urlencoded       | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+application/octet-stream                | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
+application/octet-stream                | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+application/octet-stream; charset=utf-8 | none    | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+application/octet-stream; charset=utf-8 | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+image/png                               | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
+image/png                               | utf-8   | RUNTIME_VALUE_UNAVAILABLE/invalid | RUN_SPEC_VALIDATION/context       | RUNTIME_VALUE_UNAVAILABLE/invalid | RUNTIME_VALUE_UNAVAILABLE/invalid
+application/pdf                         | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
+application/pdf                         | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+application/zip                         | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
+application/zip                         | utf-8   | RUNTIME_VALUE_UNAVAILABLE/invalid | RUN_SPEC_VALIDATION/context       | RUNTIME_VALUE_UNAVAILABLE/invalid | RUNTIME_VALUE_UNAVAILABLE/invalid
+application/x-ndjson                    | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
+application/x-ndjson                    | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+(no Content-Type)                       | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
+(no Content-Type)                       | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
+csv                                     | none    | RUNTIME_VALUE_UNAVAILABLE/bytes   | RUN_SPEC_VALIDATION/context       | bytes                             | RUNTIME_VALUE_UNAVAILABLE/carry
+csv                                     | utf-8   | text                              | RUN_SPEC_VALIDATION/context       | text                              | text
 ";
 
 fn header(name: &str, value: &str) -> Header {
@@ -469,7 +476,7 @@ impl Matrix {
         ];
         let cells: Vec<String> = cells.iter().map(|cell| format!("{cell:<33}")).collect();
         format!(
-            "{:<33} | {:<7} | {}",
+            "{:<39} | {:<7} | {}",
             ROWS[index].label(),
             charset_label(charset),
             cells.join(" | ")
@@ -497,7 +504,7 @@ impl Matrix {
             }
         });
         let mut table = format!(
-            "{:<33} | {:<7} | {:<33} | {:<33} | {:<33} | {}\n",
+            "{:<39} | {:<7} | {:<33} | {:<33} | {:<33} | {}\n",
             "Content-Type",
             "charset",
             "regex, context $response.body",
