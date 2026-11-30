@@ -656,8 +656,10 @@ fn succeeded(output: &Output) -> Value {
 
 const REMEDY: &str = "successCriteria[1]: $response.body: response body is bytes (application/octet-stream), which is not a readable value; set `x-response-charset` on the step to read it as text";
 
-fn retry_exhausted() -> Value {
-    json!({"kind":"error", "error":"step download: max retries (1) exceeded",
+const RETRY_EXHAUSTED: &str = "step download: max retries (1) exceeded";
+
+fn retry_exhausted(last_attempt: &str) -> Value {
+    json!({"kind":"error", "error":format!("{RETRY_EXHAUSTED}; last attempt: {last_attempt}"),
         "code":"RUNTIME_RETRY_LIMIT_EXCEEDED"})
 }
 
@@ -717,7 +719,16 @@ fn without_the_field_the_redirected_csv_fails_and_names_the_remedy() {
     assert_eq!(download.asset_requests(), 1);
 
     let retried = failed_with(&download.run("download-csv-undeclared"));
-    assert_eq!(retried, retry_exhausted());
+    assert_eq!(
+        retried,
+        retry_exhausted(&format!("{UNAVAILABLE}: {REMEDY}"))
+    );
+    let reason = retried["error"].as_str().unwrap_or_default();
+    assert!(reason.starts_with(RETRY_EXHAUSTED), "{retried}");
+    assert!(
+        reason.contains("set `x-response-charset` on the step to read it as text"),
+        "{retried}"
+    );
     assert_eq!(download.asset_requests(), 3);
     let trace = download.dir.read_json("download-csv-undeclared.trace.json");
     let attempts = trace["steps"]
@@ -741,7 +752,19 @@ fn an_html_error_page_served_with_200_fails_the_header_row_criterion() {
     let download = Download::new();
     download.error_page.store(true, Ordering::Relaxed);
     let error = failed_with(&download.run("download-csv"));
-    assert_eq!(error, retry_exhausted());
+    assert_eq!(
+        error,
+        retry_exhausted(&format!(
+            "success criteria not met (status=200, body={ERROR_PAGE})"
+        ))
+    );
+    assert!(
+        !error["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("RUNTIME_"),
+        "a false criterion has no code to report: {error}"
+    );
     assert_eq!(download.asset_requests(), 2);
     let trace = download.dir.read_json("download-csv.trace.json");
     let attempts = trace["steps"]

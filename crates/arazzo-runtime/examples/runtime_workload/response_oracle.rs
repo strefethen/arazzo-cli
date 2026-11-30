@@ -339,7 +339,7 @@ fn expected_events(case: &CaseSpec) -> Vec<Value> {
                 };
                 let error = if status != 200 && !retried {
                     json!(format!(
-                        "step {id}: max retries ({}) exceeded",
+                        "step {id}: max retries ({}) exceeded; last attempt: success criteria not met (status=503)",
                         case.dimensions.retry_limit
                     ))
                 } else {

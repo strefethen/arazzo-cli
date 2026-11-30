@@ -18,6 +18,21 @@ pub(super) fn step_result_error(step_id: &str, result: &StepResult) -> RuntimeEr
             .unwrap_or(RuntimeErrorKind::SuccessCriteriaFailed);
         return RuntimeError::new(kind, format!("step {step_id}: {err}"));
     }
+    RuntimeError::new(
+        RuntimeErrorKind::SuccessCriteriaFailed,
+        format!("step {step_id}: {}", unmet_criteria_reason(result)),
+    )
+}
+
+pub(super) fn attempt_failure_reason(result: &StepResult) -> String {
+    match (&result.err, result.err_kind) {
+        (Some(err), Some(kind)) => format!("{}: {err}", kind.code()),
+        (Some(err), None) => err.clone(),
+        (None, _) => unmet_criteria_reason(result),
+    }
+}
+
+fn unmet_criteria_reason(result: &StepResult) -> String {
     if let Some(resp) = &result.response {
         let body_preview = match resp.body_view() {
             BodyView::Absent => String::new(),
@@ -30,18 +45,12 @@ pub(super) fn step_result_error(step_id: &str, result: &StepResult) -> RuntimeEr
                 descriptor.map_or_else(|| "<bytes>".to_owned(), |d| d.summary())
             }
         };
-        return RuntimeError::new(
-            RuntimeErrorKind::SuccessCriteriaFailed,
-            format!(
-                "step {step_id}: success criteria not met (status={}, body={})",
-                resp.status_code, body_preview
-            ),
+        return format!(
+            "success criteria not met (status={}, body={})",
+            resp.status_code, body_preview
         );
     }
-    RuntimeError::new(
-        RuntimeErrorKind::SuccessCriteriaFailed,
-        format!("step {step_id}: success criteria not met"),
-    )
+    "success criteria not met".to_owned()
 }
 
 fn redacted_body_text(text: &str) -> String {

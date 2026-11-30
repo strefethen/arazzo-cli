@@ -650,7 +650,7 @@ async fn execute_parallel_retry_exhausts_its_budget_and_still_records_later_sibl
     };
 
     assert_eq!(err.kind, RuntimeErrorKind::RetryLimitExceeded);
-    assert_eq!(err.message, "step broken: max retries (2) exceeded");
+    assert_eq!(err.message, "step broken: max retries (2) exceeded; last attempt: success criteria not met (status=503, body=)");
     assert_eq!(
         request_counts(&hits),
         BTreeMap::from([("/broken".to_string(), 3), ("/sibling".to_string(), 1)])
@@ -679,7 +679,7 @@ async fn execute_parallel_retry_exhausts_its_budget_and_still_records_later_sibl
                 "broken",
                 3,
                 TraceDecisionPath::Error,
-                Some("step broken: max retries (2) exceeded")
+                Some("step broken: max retries (2) exceeded; last attempt: success criteria not met (status=503, body=)")
             ),
             ("sibling", 1, TraceDecisionPath::Next, None),
         ]

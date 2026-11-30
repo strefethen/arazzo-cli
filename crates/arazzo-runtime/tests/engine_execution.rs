@@ -939,7 +939,7 @@ async fn execute_retry_exceeds_max() {
         Ok(_) => panic!("expected max-retries error"),
         Err(err) => err,
     };
-    assert_eq!(err.message, "step s1: max retries (1) exceeded");
+    assert_eq!(err.message, "step s1: max retries (1) exceeded; last attempt: success criteria not met (status=500, body=)");
 }
 
 #[tokio::test]
@@ -1014,7 +1014,7 @@ async fn execute_retry_custom_limit_exceeded() {
         Ok(_) => panic!("expected retry limit exceeded error"),
         Err(err) => err,
     };
-    assert_eq!(err.message, "step s1: max retries (2) exceeded");
+    assert_eq!(err.message, "step s1: max retries (2) exceeded; last attempt: success criteria not met (status=500, body=)");
 }
 
 #[tokio::test]
@@ -1053,7 +1053,7 @@ async fn execute_retry_limit_zero_means_no_retries() {
         Ok(_) => panic!("expected retry limit exceeded error"),
         Err(err) => err,
     };
-    assert_eq!(err.message, "step s1: max retries (0) exceeded");
+    assert_eq!(err.message, "step s1: max retries (0) exceeded; last attempt: success criteria not met (status=500, body=)");
     // Only 1 call — the initial request, no retries
     assert_eq!(calls.load(Ordering::Relaxed), 1);
 }
@@ -1147,7 +1147,7 @@ async fn arazzo_11_workflow_failure_retry_fallback_uses_the_same_omitted_limit()
         Err(err) => err,
     };
     assert_eq!(err.kind, RuntimeErrorKind::RetryLimitExceeded);
-    assert_eq!(err.message, "step retry-step: max retries (1) exceeded");
+    assert_eq!(err.message, "step retry-step: max retries (1) exceeded; last attempt: success criteria not met (status=500, body=)");
     assert_eq!(calls.load(Ordering::Relaxed), 2);
 }
 
@@ -1365,7 +1365,7 @@ async fn arazzo_11_exhausted_retry_nonmatching_later_actions_returns_stable_limi
         Err(err) => err,
     };
     assert_eq!(err.kind, RuntimeErrorKind::RetryLimitExceeded);
-    assert_eq!(err.message, "step retry-step: max retries (2) exceeded");
+    assert_eq!(err.message, "step retry-step: max retries (2) exceeded; last attempt: success criteria not met (status=500, body=)");
     assert_eq!(calls.load(Ordering::Relaxed), 3);
 }
 
@@ -1425,7 +1425,7 @@ async fn arazzo_11_retry_sites_are_independent_in_serial_and_execute_step_observ
     assert_eq!(serial_err.kind, RuntimeErrorKind::RetryLimitExceeded);
     assert_eq!(
         serial_err.message,
-        "step retry-step: max retries (2) exceeded"
+        "step retry-step: max retries (2) exceeded; last attempt: success criteria not met (status=500, body=)"
     );
     assert_eq!(calls.load(Ordering::Relaxed), 4);
     assert_eq!(

@@ -22,6 +22,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   supported charset label"). Both fail where an unsupported label always did:
   when the step reads a bytes response body. `validate` and the runtime share
   one check, and `invalidResponseCharset` now names the value's type as well.
+- **An exhausted retry says why the last attempt failed** — when every
+  attempt of a step with an `onFailure` retry fails, the error is still
+  `RUNTIME_RETRY_LIMIT_EXCEEDED` and still starts with
+  `step <id>: max retries (<n>) exceeded`, but it now ends with
+  `; last attempt: ` and that attempt's failure. A coded failure carries its
+  code, so a step that reads a bytes body ends with
+  `last attempt: RUNTIME_VALUE_UNAVAILABLE: successCriteria[1]: ...` and the
+  "set `x-response-charset` on the step" hint that 0.11.0 left only in the
+  `--trace` file is now in the `--json` error. A plain
+  false criterion has no code and reports what an unretried step reports, such
+  as `last attempt: success criteria not met (status=503, body=...)`. Retries
+  happen exactly as before. Scripts that compare the whole message need
+  updating; a prefix match keeps working.
 
 ## [0.11.0] - 2026-11-29
 

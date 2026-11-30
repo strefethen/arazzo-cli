@@ -73,7 +73,7 @@ impl Engine {
                 return match decision {
                     ActionExecution::Routed(decision) => *decision,
                     ActionExecution::RetryExhausted(exhausted) => {
-                        Self::retry_limit_exceeded_decision(step, exhausted)
+                        Self::retry_limit_exceeded_decision(step, exhausted, None)
                     }
                 };
             }
@@ -122,7 +122,9 @@ impl Engine {
             }
             let Some(action) = action else {
                 return match exhausted_retry {
-                    Some(exhausted) => Self::retry_limit_exceeded_decision(step, exhausted),
+                    Some(exhausted) => {
+                        Self::retry_limit_exceeded_decision(step, exhausted, Some(ctx.result))
+                    }
                     None => RoutedDecision::error(step_result_error(&step.step_id, ctx.result)),
                 };
             };
@@ -173,14 +175,23 @@ impl Engine {
         }
     }
 
-    fn retry_limit_exceeded_decision(step: &Step, exhausted: ExhaustedRetry) -> RoutedDecision {
+    fn retry_limit_exceeded_decision(
+        step: &Step,
+        exhausted: ExhaustedRetry,
+        failed_attempt: Option<&StepResult>,
+    ) -> RoutedDecision {
+        let mut message = format!(
+            "step {}: max retries ({}) exceeded",
+            step.step_id, exhausted.effective_limit
+        );
+        if let Some(result) = failed_attempt {
+            message.push_str("; last attempt: ");
+            message.push_str(&control::attempt_failure_reason(result));
+        }
         RoutedDecision {
             flow: FlowDecision::Error(RuntimeError::new(
                 RuntimeErrorKind::RetryLimitExceeded,
-                format!(
-                    "step {}: max retries ({}) exceeded",
-                    step.step_id, exhausted.effective_limit
-                ),
+                message,
             )),
             trace: TraceDecision {
                 action_type: ActionType::Retry.to_string(),
@@ -1026,6 +1037,112 @@ fn configured_retry_after_delay(retry_after: f64) -> Result<Duration, RuntimeErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const EXHAUSTED: ExhaustedRetry = ExhaustedRetry {
+        effective_limit: 2,
+        retry_after: 0.0,
+        configured_limit: Some(2),
+    };
+
+    fn download_step() -> Step {
+        Step {
+            step_id: "download".to_owned(),
+            ..Step::default()
+        }
+    }
+
+    fn failed_attempt(
+        response: Option<Response>,
+        err: Option<&str>,
+        err_kind: Option<RuntimeErrorKind>,
+    ) -> StepResult {
+        StepResult {
+            success: false,
+            response: response.map(Arc::new),
+            message: None,
+            err: err.map(str::to_owned),
+            err_kind,
+        }
+    }
+
+    fn text_response(status_code: i64, body: &str) -> Response {
+        Response {
+            status_code,
+            headers: BTreeMap::new(),
+            body: body.as_bytes().to_vec().into(),
+            body_value: arazzo_expr::BodySlot::present(Value::String(body.to_owned())),
+            body_blob: None,
+            media_type: None,
+            redirects: Vec::new(),
+        }
+    }
+
+    fn exhausted_error(failed: Option<&StepResult>) -> RuntimeError {
+        match Engine::retry_limit_exceeded_decision(&download_step(), EXHAUSTED, failed).flow {
+            FlowDecision::Error(err) => err,
+            other => panic!("an exhausted retry must end in an error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_exhausted_retry_names_the_last_attempts_coded_failure() {
+        let reason = "successCriteria[1]: $response.body: response body is bytes (application/octet-stream), which is not a readable value; set `x-response-charset` on the step to read it as text";
+        let attempt = failed_attempt(None, Some(reason), Some(RuntimeErrorKind::ValueUnavailable));
+
+        let err = exhausted_error(Some(&attempt));
+
+        assert_eq!(err.kind, RuntimeErrorKind::RetryLimitExceeded);
+        assert_eq!(err.code(), "RUNTIME_RETRY_LIMIT_EXCEEDED");
+        assert_eq!(
+            err.message,
+            format!(
+                "step download: max retries (2) exceeded; last attempt: RUNTIME_VALUE_UNAVAILABLE: {reason}"
+            )
+        );
+    }
+
+    #[test]
+    fn an_exhausted_retry_after_a_false_criterion_reports_it_without_a_code() {
+        let attempt = failed_attempt(Some(text_response(503, "busy")), None, None);
+
+        let err = exhausted_error(Some(&attempt));
+
+        assert_eq!(err.kind, RuntimeErrorKind::RetryLimitExceeded);
+        assert_eq!(
+            err.message,
+            "step download: max retries (2) exceeded; last attempt: success criteria not met (status=503, body=busy)"
+        );
+        let suffix = err
+            .message
+            .strip_prefix("step download: max retries (2) exceeded")
+            .unwrap_or_else(|| panic!("prefix must be stable: {}", err.message));
+        assert!(!suffix.contains("RUNTIME_"), "{}", err.message);
+    }
+
+    #[test]
+    fn an_exhausted_retry_reports_the_non_retry_wording_for_the_same_failure() {
+        let attempt = failed_attempt(Some(text_response(500, "")), None, None);
+        let unretried = step_result_error("download", &attempt);
+
+        let err = exhausted_error(Some(&attempt));
+
+        let unretried_reason = unretried
+            .message
+            .strip_prefix("step download: ")
+            .unwrap_or_else(|| panic!("step prefix: {}", unretried.message));
+        assert_eq!(
+            err.message,
+            format!("step download: max retries (2) exceeded; last attempt: {unretried_reason}")
+        );
+    }
+
+    #[test]
+    fn an_exhausted_retry_without_a_failed_attempt_keeps_the_bare_message() {
+        let err = exhausted_error(None);
+
+        assert_eq!(err.kind, RuntimeErrorKind::RetryLimitExceeded);
+        assert_eq!(err.message, "step download: max retries (2) exceeded");
+    }
 
     #[test]
     fn effective_retry_limit_preserves_u64_max() {
