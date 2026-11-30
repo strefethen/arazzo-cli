@@ -68,6 +68,7 @@ fn route(name: &str) -> (u16, Option<&'static str>, Vec<u8>) {
         "unknown-charset" => (200, Some("text/plain; charset=klingon"), b"x".to_vec()),
         "invalid-bytes" => (200, Some("text/plain; charset=utf-8"), b"caf\xE9".to_vec()),
         "bytes" => (200, Some("image/png"), b"\x89PNG\r\n".to_vec()),
+        "octet" => (200, Some("application/octet-stream"), b"a,b\n".to_vec()),
         "no-type" => (200, None, br#"{"a":1}"#.to_vec()),
         "bad-type" => (200, Some("json"), br#"{"a":1}"#.to_vec()),
         _ => (200, Some("application/json"), b"{}".to_vec()),
@@ -385,4 +386,106 @@ async fn request_serialization_classifies_json_and_form_through_the_parser() {
         assert_eq!(sent_type.as_deref(), Some(content_type));
         assert_eq!(String::from_utf8_lossy(body), wire, "{content_type}");
     }
+}
+
+#[tokio::test]
+async fn an_unusable_step_charset_fails_a_body_read_and_names_the_field() {
+    let server = FixtureServer::start();
+    let not_a_string = "must be a string naming a charset, not";
+    let cases = [
+        (json!(866), format!("{not_a_string} a number")),
+        (json!(["utf-8"]), format!("{not_a_string} a list")),
+        (json!({"name":"utf-8"}), format!("{not_a_string} a mapping")),
+        (Value::Null, format!("{not_a_string} null")),
+        (json!(true), format!("{not_a_string} a boolean")),
+        (
+            json!("klingon"),
+            "\"klingon\" is not a supported charset label".to_owned(),
+        ),
+    ];
+    for (charset, unusable) in cases {
+        let reason = format!("`x-response-charset` {unusable}");
+        let output = run(
+            &server,
+            fetch(
+                "octet",
+                json!({"x-response-charset":charset, "outputs":{"body":"$response.body"}}),
+            ),
+            json!({"body":"$steps.fetch.outputs.body"}),
+        )
+        .await;
+        let error = match output {
+            Ok(outputs) => panic!("{charset}: reading the body must fail, got {outputs:?}"),
+            Err(error) => error,
+        };
+        assert_eq!(error.code(), UNAVAILABLE, "{charset}: {error}");
+        assert_eq!(
+            error.message,
+            format!("step fetch: output \"body\": $response.body: {reason}"),
+            "{charset}"
+        );
+        let criterion = run(
+            &server,
+            fetch(
+                "octet",
+                json!({"x-response-charset":charset,
+                    "successCriteria":[{"context":"$response.body", "condition":"^a", "type":"regex"}]}),
+            ),
+            json!({}),
+        )
+        .await;
+        let error = match criterion {
+            Ok(outputs) => panic!("{charset}: the criterion must fail, got {outputs:?}"),
+            Err(error) => error,
+        };
+        assert_eq!(error.code(), UNAVAILABLE, "{charset}: {error}");
+        assert!(error.message.ends_with(&reason), "{charset}: {error}");
+        let typed = run(
+            &server,
+            fetch(
+                "latin1",
+                json!({"x-response-charset":charset, "outputs":{"body":"$response.body"}}),
+            ),
+            json!({"body":"$steps.fetch.outputs.body"}),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{charset}: a declared media type wins: {error}"));
+        assert_eq!(typed["body"], json!("caf\u{e9}"), "{charset}");
+    }
+}
+
+#[tokio::test]
+async fn a_usable_step_charset_reads_bytes_and_its_absence_keeps_them_unreadable() {
+    let server = FixtureServer::start();
+    let read = run(
+        &server,
+        fetch(
+            "octet",
+            json!({"x-response-charset":"utf-8", "outputs":{"body":"$response.body"}}),
+        ),
+        json!({"body":"$steps.fetch.outputs.body"}),
+    )
+    .await
+    .unwrap_or_else(|error| panic!("a usable label must read the body: {error}"));
+    assert_eq!(read["body"], json!("a,b\n"));
+    let absent = run(
+        &server,
+        fetch(
+            "octet",
+            json!({"successCriteria":[{"context":"$response.body", "condition":"^a", "type":"regex"}]}),
+        ),
+        json!({}),
+    )
+    .await;
+    let error = match absent {
+        Ok(outputs) => panic!("without the field the body stays bytes, got {outputs:?}"),
+        Err(error) => error,
+    };
+    assert_eq!(error.code(), UNAVAILABLE, "{error}");
+    assert!(
+        error.message.ends_with(
+            "response body is bytes (application/octet-stream), which is not a readable value; set `x-response-charset` on the step to read it as text"
+        ),
+        "{error}"
+    );
 }

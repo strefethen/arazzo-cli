@@ -718,7 +718,7 @@ impl HttpClient {
             headers,
             body,
             hops,
-            cfg.response_charset.as_deref(),
+            cfg.response_charset.as_ref().map(Result::as_deref),
         ))
     }
 
@@ -788,7 +788,7 @@ impl HttpClient {
         Ok(Response::replayed(
             trace_response,
             record.request.redirects.clone(),
-            cfg.response_charset.as_deref(),
+            cfg.response_charset.as_ref().map(Result::as_deref),
         ))
     }
 
@@ -822,7 +822,7 @@ pub struct RequestConfig {
     pub url: String,
     pub headers: BTreeMap<String, String>,
     pub body: Option<Vec<u8>>,
-    pub response_charset: Option<String>,
+    pub response_charset: Option<Result<String, arazzo_spec::media_type::UnusableResponseCharset>>,
 }
 
 /// Response returned by the runtime client.

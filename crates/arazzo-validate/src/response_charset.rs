@@ -1,4 +1,6 @@
-use arazzo_spec::media_type::{charset_encoding, response_charset, RESPONSE_CHARSET_EXTENSION};
+use arazzo_spec::media_type::{
+    response_charset, usable_response_charset, RESPONSE_CHARSET_EXTENSION,
+};
 use arazzo_spec::{Step, StepTarget};
 
 use crate::{Diagnostic, Severity, ValidationErrorKind};
@@ -8,19 +10,12 @@ pub(crate) fn check(step: &Step, step_path: &str, diagnostics: &mut Vec<Diagnost
         return;
     };
     let path = format!("{step_path}.{RESPONSE_CHARSET_EXTENSION}");
-    let refusal = match value.as_str() {
-        None => Some(format!("{path} must be a string naming a charset")),
-        Some(label) if charset_encoding(label).is_none() => Some(format!(
-            "{path} \"{label}\" is not a supported charset label"
-        )),
-        Some(_) => None,
-    };
-    if let Some(message) = refusal {
+    if let Err(unusable) = usable_response_charset(value) {
         diagnostics.push(Diagnostic {
             severity: Severity::Error,
             kind: ValidationErrorKind::InvalidResponseCharset,
             path: path.clone(),
-            message,
+            message: format!("{path} {unusable}"),
         });
     }
     let target = match &step.target {

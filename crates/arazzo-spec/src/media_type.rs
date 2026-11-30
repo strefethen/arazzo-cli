@@ -138,6 +138,48 @@ pub fn charset_encoding(label: &str) -> Option<&'static encoding_rs::Encoding> {
     encoding_rs::Encoding::for_label_no_replacement(label.as_bytes())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnusableResponseCharset {
+    NotAString(&'static str),
+    UnsupportedLabel(String),
+}
+
+impl std::fmt::Display for UnusableResponseCharset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotAString(found) => write!(f, "must be a string naming a charset, not {found}"),
+            Self::UnsupportedLabel(label) => {
+                write!(f, "{label:?} is not a supported charset label")
+            }
+        }
+    }
+}
+
+impl std::error::Error for UnusableResponseCharset {}
+
+pub fn usable_response_charset(
+    value: &serde_yaml_ng::Value,
+) -> Result<&str, UnusableResponseCharset> {
+    match value.as_str() {
+        Some(label) if charset_encoding(label).is_some() => Ok(label),
+        Some(label) => Err(UnusableResponseCharset::UnsupportedLabel(label.to_owned())),
+        None => Err(UnusableResponseCharset::NotAString(yaml_kind(value))),
+    }
+}
+
+fn yaml_kind(value: &serde_yaml_ng::Value) -> &'static str {
+    use serde_yaml_ng::Value;
+    match value {
+        Value::Tagged(tagged) => yaml_kind(&tagged.value),
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Sequence(_) => "a list",
+        Value::Mapping(_) => "a mapping",
+    }
+}
+
 fn parse_parameters(mut rest: &str) -> Option<Vec<(String, String)>> {
     let mut parameters: Vec<(String, String)> = Vec::new();
     loop {
@@ -372,6 +414,42 @@ mod tests {
             "stepId: s\noperationId: op\nresponse-charset: utf-8\n"
         ))
         .is_none());
+    }
+
+    #[test]
+    fn a_usable_response_charset_is_a_string_with_a_supported_label() {
+        let usable = |yaml: &str| {
+            let value: serde_yaml_ng::Value =
+                serde_yaml_ng::from_str(yaml).unwrap_or_else(|err| panic!("{yaml}: {err}"));
+            usable_response_charset(&value)
+                .map(str::to_owned)
+                .map_err(|err| err.to_string())
+        };
+        assert_eq!(usable("utf-8"), Ok("utf-8".to_owned()));
+        assert_eq!(usable("' Latin1 '"), Ok(" Latin1 ".to_owned()));
+        assert_eq!(usable("!label utf-8"), Ok("utf-8".to_owned()));
+        for (yaml, message) in [
+            ("866", "must be a string naming a charset, not a number"),
+            ("~", "must be a string naming a charset, not null"),
+            ("true", "must be a string naming a charset, not a boolean"),
+            ("[utf-8]", "must be a string naming a charset, not a list"),
+            (
+                "{name: utf-8}",
+                "must be a string naming a charset, not a mapping",
+            ),
+            (
+                "!label 866",
+                "must be a string naming a charset, not a number",
+            ),
+            ("klingon", "\"klingon\" is not a supported charset label"),
+            (
+                "iso-2022-kr",
+                "\"iso-2022-kr\" is not a supported charset label",
+            ),
+            ("''", "\"\" is not a supported charset label"),
+        ] {
+            assert_eq!(usable(yaml), Err(message.to_owned()), "{yaml}");
+        }
     }
 
     #[test]

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An unusable `x-response-charset` no longer reads as absent at run time** —
+  a step whose `x-response-charset` is a number, list, mapping, boolean or
+  `null` used to run as if the field were missing when a library caller
+  executed the document through the runtime API without validating it first,
+  so a bytes body failed with the generic "set `x-response-charset`" reason.
+  `run` was not affected, since it validates first. It now fails
+  with `RUNTIME_VALUE_UNAVAILABLE` and a reason that names the field and the
+  value's type, such as "`x-response-charset` must be a string naming a
+  charset, not a number". An unsupported label keeps the same code; its reason
+  now names the field too ("`x-response-charset` \"klingon\" is not a
+  supported charset label"). Both fail where an unsupported label always did:
+  when the step reads a bytes response body. `validate` and the runtime share
+  one check, and `invalidResponseCharset` now names the value's type as well.
+
 ## [0.11.0] - 2026-11-29
 
 Read text that a server labels as bytes: `x-response-charset` makes CSV served as `application/octet-stream` readable again, and `validate` warns before a run fails on it.

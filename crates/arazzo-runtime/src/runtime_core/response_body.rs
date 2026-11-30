@@ -3,11 +3,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arazzo_expr::BodySlot;
-use arazzo_spec::media_type::{charset_encoding, MediaType, RESPONSE_CHARSET_EXTENSION};
+use arazzo_spec::media_type::{
+    charset_encoding, MediaType, UnusableResponseCharset, RESPONSE_CHARSET_EXTENSION,
+};
 use encoding_rs::{Encoding, UTF_16BE, UTF_16LE, UTF_8};
 use serde_json::Value;
 
 use super::{Blob, BytesDescriptor, Response, TraceRedirectHop, TraceResponse};
+
+pub(crate) type StepCharset<'a> = Result<&'a str, &'a UnusableResponseCharset>;
 
 const NOT_A_VALUE: &str = "which is not a readable value";
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
@@ -27,7 +31,7 @@ impl Response {
         headers: BTreeMap<String, String>,
         body: Vec<u8>,
         redirects: Vec<TraceRedirectHop>,
-        charset: Option<&str>,
+        charset: Option<StepCharset<'_>>,
     ) -> Self {
         let declared = content_type_header(&headers);
         let media_type = declared.and_then(MediaType::parse);
@@ -43,11 +47,14 @@ impl Response {
             let value = decode(textual, &body)
                 .map_or_else(|reason| BodySlot::Unavailable { reason }, BodySlot::present);
             (value, None)
-        } else if let Some(label) = charset {
-            let value = decode_labeled(label, &body).map_or_else(
-                |reason| BodySlot::Unavailable { reason },
-                |text| BodySlot::present(Value::String(text)),
-            );
+        } else if let Some(charset) = charset {
+            let value = charset
+                .map_err(unusable_reason)
+                .and_then(|label| decode_labeled(label, &body))
+                .map_or_else(
+                    |reason| BodySlot::Unavailable { reason },
+                    |text| BodySlot::present(Value::String(text)),
+                );
             (value, None)
         } else {
             let reason = bytes_reason(declared, media_type.as_ref());
@@ -72,7 +79,7 @@ impl Response {
     pub(crate) fn replayed(
         recorded: TraceResponse,
         redirects: Vec<TraceRedirectHop>,
-        charset: Option<&str>,
+        charset: Option<StepCharset<'_>>,
     ) -> Self {
         let media_type = recorded.media_type.as_deref().and_then(MediaType::parse);
         let declared = content_type_header(&recorded.headers);
@@ -201,7 +208,7 @@ fn replayed_text(
     declared: Option<&str>,
     media_type: Option<&MediaType>,
     text: &str,
-    charset: Option<&str>,
+    charset: Option<StepCharset<'_>>,
 ) -> BodySlot {
     match media_type {
         Some(media_type) if media_type.is_json() => match serde_json::from_str(text) {
@@ -213,11 +220,20 @@ fn replayed_text(
         Some(media_type) if media_type.is_textual() => {
             BodySlot::present(Value::String(text.to_owned()))
         }
-        _ if charset.is_some() => BodySlot::present(Value::String(text.to_owned())),
-        _ => BodySlot::Unavailable {
-            reason: bytes_reason(declared, media_type),
+        _ => match charset {
+            Some(Ok(_)) => BodySlot::present(Value::String(text.to_owned())),
+            Some(Err(unusable)) => BodySlot::Unavailable {
+                reason: unusable_reason(unusable),
+            },
+            None => BodySlot::Unavailable {
+                reason: bytes_reason(declared, media_type),
+            },
         },
     }
+}
+
+fn unusable_reason(unusable: &UnusableResponseCharset) -> String {
+    format!("`{RESPONSE_CHARSET_EXTENSION}` {unusable}")
 }
 
 fn json_reason(media_type: &MediaType, err: &serde_json::Error) -> String {
@@ -481,10 +497,88 @@ mod tests {
     }
 
     fn with_charset(content_type: Option<&str>, charset: &str, body: &[u8]) -> Response {
+        with_field(content_type, &serde_yaml_ng::Value::from(charset), body)
+    }
+
+    fn with_field(
+        content_type: Option<&str>,
+        field: &serde_yaml_ng::Value,
+        body: &[u8],
+    ) -> Response {
         let headers = content_type
             .map(|value| BTreeMap::from([("content-type".to_owned(), value.to_owned())]))
             .unwrap_or_default();
-        Response::decoded(200, headers, body.to_vec(), Vec::new(), Some(charset))
+        let usable = arazzo_spec::media_type::usable_response_charset(field);
+        Response::decoded(
+            200,
+            headers,
+            body.to_vec(),
+            Vec::new(),
+            Some(usable.as_ref().copied()),
+        )
+    }
+
+    fn unusable_fields() -> Vec<(serde_yaml_ng::Value, &'static str)> {
+        ["866", "~", "true", "[utf-8]", "{name: utf-8}", "klingon"]
+            .into_iter()
+            .zip([
+                "`x-response-charset` must be a string naming a charset, not a number",
+                "`x-response-charset` must be a string naming a charset, not null",
+                "`x-response-charset` must be a string naming a charset, not a boolean",
+                "`x-response-charset` must be a string naming a charset, not a list",
+                "`x-response-charset` must be a string naming a charset, not a mapping",
+                "`x-response-charset` \"klingon\" is not a supported charset label",
+            ])
+            .map(|(yaml, reason)| {
+                let field =
+                    serde_yaml_ng::from_str(yaml).unwrap_or_else(|err| panic!("{yaml}: {err}"));
+                (field, reason)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_unusable_step_charset_makes_a_bytes_body_unavailable_and_names_the_field() {
+        for (field, reason) in unusable_fields() {
+            for content_type in [Some("application/octet-stream"), Some("image/png"), None] {
+                let response = with_field(content_type, &field, b"a,b\n");
+                assert_eq!(response.body_value, unavailable(reason), "{field:?}");
+                assert!(response.body_blob.is_none(), "{field:?}");
+                assert!(matches!(
+                    response.body_view(),
+                    BodyView::Bytes { descriptor: Some(_), decode_error: Some(error) } if error == reason
+                ));
+            }
+            assert_eq!(
+                with_field(Some("text/csv"), &field, b"a,b\n").body_value,
+                BodySlot::present(json!("a,b\n")),
+                "{field:?}"
+            );
+            assert_eq!(
+                with_field(None, &field, b"").body_value,
+                BodySlot::Absent,
+                "{field:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn replay_refuses_recorded_text_when_the_step_charset_is_no_longer_usable() {
+        for (field, reason) in unusable_fields() {
+            let usable = arazzo_spec::media_type::usable_response_charset(&field);
+            let csv = recorded(Some("application/octet-stream"), Some("a,b\n"));
+            assert_eq!(
+                Response::replayed(csv, Vec::new(), Some(usable.as_ref().copied())).body_value,
+                unavailable(reason),
+                "{field:?}"
+            );
+            let typed = recorded(Some("text/csv"), Some("a,b\n"));
+            assert_eq!(
+                Response::replayed(typed, Vec::new(), Some(usable.as_ref().copied())).body_value,
+                BodySlot::present(json!("a,b\n")),
+                "{field:?}"
+            );
+        }
     }
 
     fn unavailable(reason: &str) -> BodySlot {
@@ -548,7 +642,7 @@ mod tests {
         );
         assert_eq!(
             with_charset(Some("image/png"), "klingon", b"x").body_value,
-            unavailable("response charset \"klingon\" is not a supported encoding label")
+            unavailable("`x-response-charset` \"klingon\" is not a supported charset label")
         );
         assert_eq!(
             with_charset(None, "iso-8859-1", b"\xEF\xBB\xBFx").body_value,
@@ -611,7 +705,7 @@ mod tests {
             ),
             ("Content-Encoding".to_owned(), "compress".to_owned()),
         ]);
-        let coded = Response::decoded(200, headers, b"a,b".to_vec(), Vec::new(), Some("utf-8"));
+        let coded = Response::decoded(200, headers, b"a,b".to_vec(), Vec::new(), Some(Ok("utf-8")));
         assert_eq!(
             coded.body_value,
             unavailable("response Content-Encoding \"compress\" is not a coding the runtime decodes, so its body is bytes, which is not a readable value")
@@ -868,7 +962,7 @@ mod tests {
         for media_type in [Some("application/octet-stream"), None] {
             let csv = recorded(media_type, Some("a,b\n1,2\n"));
             assert_eq!(
-                Response::replayed(csv.clone(), Vec::new(), Some("utf-8")).body_value,
+                Response::replayed(csv.clone(), Vec::new(), Some(Ok("utf-8"))).body_value,
                 BodySlot::present(json!("a,b\n1,2\n")),
                 "{media_type:?}"
             );
@@ -881,7 +975,7 @@ mod tests {
             Response::replayed(
                 recorded(Some("application/json"), Some("{\"a\":1}")),
                 Vec::new(),
-                Some("utf-8")
+                Some(Ok("utf-8"))
             )
             .body_value,
             BodySlot::present(json!({"a": 1}))
@@ -893,7 +987,7 @@ mod tests {
             None,
         ));
         failed.body_error = Some("response body is not valid UTF-8 text".to_owned());
-        let replayed = Response::replayed(failed, Vec::new(), Some("utf-8"));
+        let replayed = Response::replayed(failed, Vec::new(), Some(Ok("utf-8")));
         assert_eq!(
             replayed.body_value,
             unavailable("response body is not valid UTF-8 text")

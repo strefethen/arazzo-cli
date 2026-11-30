@@ -28,6 +28,9 @@ workflows:
       - stepId: listed
         operationId: fetch
         x-response-charset: [utf-8]
+      - stepId: mapped
+        operationId: fetch
+        x-response-charset: {name: utf-8}
       - stepId: klingon
         operationId: fetch
         x-response-charset: klingon
@@ -63,10 +66,10 @@ workflows:
             panic!("invalid x-response-charset values must fail validation");
         };
         let field = |id: &str| format!("workflow \"wf\" > step \"{id}\".x-response-charset");
-        let not_a_string = |id: &str| {
+        let not_a_string = |id: &str, found: &str| {
             (
                 Severity::Error,
-                format!("{} must be a string naming a charset", field(id)),
+                format!("{} must be a string naming a charset, not {found}", field(id)),
             )
         };
         let unsupported = |id: &str, label: &str| {
@@ -78,9 +81,10 @@ workflows:
         assert_eq!(
             response_charset_diagnostics(&report),
             [
-                not_a_string("number"),
-                not_a_string("missing"),
-                not_a_string("listed"),
+                not_a_string("number", "a number"),
+                not_a_string("missing", "null"),
+                not_a_string("listed", "a list"),
+                not_a_string("mapped", "a mapping"),
                 unsupported("klingon", "klingon"),
                 unsupported("replacement", "iso-2022-kr"),
                 (
