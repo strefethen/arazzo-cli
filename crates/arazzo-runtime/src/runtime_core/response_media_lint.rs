@@ -7,12 +7,14 @@ use arazzo_expr::{
     ValueStringSyntax,
 };
 use arazzo_spec::media_type::{response_charset, MediaType, RESPONSE_CHARSET_EXTENSION};
-use arazzo_spec::{ArazzoSpec, OnAction, OutputValue, Step, StepTarget, SuccessCriterion};
+use arazzo_spec::{
+    ArazzoSpec, OnAction, OutputValue, Step, StepTarget, SuccessCriterion, Workflow,
+};
 use serde_yaml_ng::Value as Yaml;
 
 use super::document_set::DocumentSet;
 use super::operation_target::{bind_openapi, index_operations, OperationLookup};
-use super::{OperationIndex, OperationOrigin};
+use super::{applicable_actions, OperationIndex, OperationOrigin};
 
 const MAX_REFERENCE_HOPS: usize = 8;
 
@@ -39,6 +41,10 @@ pub fn response_body_media_warnings(
                 .steps
                 .iter()
                 .enumerate()
+                .filter(|(_, step)| {
+                    response_charset(step).is_none()
+                        && step_reads_body_as_text(spec, workflow, step)
+                })
                 .map(move |(step_index, step)| {
                     (
                         workflow_index,
@@ -47,9 +53,6 @@ pub fn response_body_media_warnings(
                         step,
                     )
                 })
-        })
-        .filter(|(_, _, _, step)| {
-            response_charset(step).is_none() && step_reads_body_as_text(spec, step)
         })
         .collect();
     if candidates.is_empty() {
@@ -109,37 +112,41 @@ pub fn response_body_media_warnings(
         .collect()
 }
 
-fn step_reads_body_as_text(spec: &ArazzoSpec, step: &Step) -> bool {
+fn step_reads_body_as_text(spec: &ArazzoSpec, workflow: &Workflow, step: &Step) -> bool {
+    let on_success = effective_actions(spec, &step.on_success);
+    let on_failure = effective_actions(spec, &step.on_failure);
+    let workflow_success = effective_actions(spec, &workflow.success_actions);
+    let workflow_failure = effective_actions(spec, &workflow.failure_actions);
     criteria_read_body(&step.success_criteria)
-        || step
-            .on_success
-            .iter()
-            .chain(&step.on_failure)
-            .any(|action| action_reads_body(spec, action))
+        || applicable_actions(&on_success, &workflow_success)
+            .into_iter()
+            .chain(applicable_actions(&on_failure, &workflow_failure))
+            .any(|action| criteria_read_body(&action.criteria))
         || step.outputs.values().any(output_reads_body)
 }
 
-fn action_reads_body(spec: &ArazzoSpec, action: &OnAction) -> bool {
+fn effective_actions(spec: &ArazzoSpec, actions: &[OnAction]) -> Vec<OnAction> {
+    actions
+        .iter()
+        .filter_map(|action| effective_action(spec, action))
+        .cloned()
+        .collect()
+}
+
+fn effective_action<'a>(spec: &'a ArazzoSpec, action: &'a OnAction) -> Option<&'a OnAction> {
     if action.reference.is_empty() {
-        return criteria_read_body(&action.criteria);
+        return Some(action);
     }
-    let Some(reference) = parse_runtime_expression(&action.reference)
+    let reference = parse_runtime_expression(&action.reference)
         .ok()
-        .and_then(|parsed| parsed.component_reference())
-    else {
-        return false;
-    };
-    let Some(components) = &spec.components else {
-        return false;
-    };
+        .and_then(|parsed| parsed.component_reference())?;
+    let components = spec.components.as_ref()?;
     let actions = match reference.section() {
         ComponentReferenceSection::SuccessActions => &components.success_actions,
         ComponentReferenceSection::FailureActions => &components.failure_actions,
-        ComponentReferenceSection::Parameters => return false,
+        ComponentReferenceSection::Parameters => return None,
     };
-    actions
-        .get(reference.name())
-        .is_some_and(|component| criteria_read_body(&component.criteria))
+    actions.get(reference.name())
 }
 
 fn criteria_read_body(criteria: &[SuccessCriterion]) -> bool {
@@ -271,7 +278,9 @@ fn local_pointer<'a>(root: &'a Yaml, reference: &str) -> Option<&'a Yaml> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{evaluate_criterion_detailed, RegexCache, Response};
     use super::*;
+    use arazzo_expr::{EvalContext, ExpressionEvaluator};
 
     fn criterion(yaml: &str) -> SuccessCriterion {
         serde_yaml_ng::from_str(yaml).unwrap_or_else(|err| panic!("{yaml}: {err}"))
@@ -291,5 +300,108 @@ mod tests {
         assert!(!criteria_read_body(&[criterion(
             "context: $response.header.content-type\ncondition: '^text'\ntype: regex\n"
         )]));
+    }
+
+    fn octet_stream_evaluator() -> (Response, ExpressionEvaluator) {
+        let response = Response::decoded(
+            200,
+            BTreeMap::from([(
+                "content-type".to_owned(),
+                "application/octet-stream".to_owned(),
+            )]),
+            b"id,1\n".to_vec(),
+            Vec::new(),
+            None,
+        );
+        let eval = ExpressionEvaluator::new(EvalContext {
+            response_body: response.body_value.clone(),
+            status_code: Some(200),
+            ..EvalContext::default()
+        });
+        (response, eval)
+    }
+
+    #[test]
+    fn a_simple_criterion_context_counts_because_the_runtime_resolves_it() {
+        let (response, eval) = octet_stream_evaluator();
+        let reads = criterion("context: $response.body\ncondition: $statusCode == 200\n");
+        assert!(criteria_read_body(std::slice::from_ref(&reads)));
+        let evaluation =
+            evaluate_criterion_detailed(&reads, &eval, Some(&response), &RegexCache::new());
+        assert!(!evaluation.matched);
+        assert!(evaluation
+            .unavailable
+            .as_ref()
+            .is_some_and(|reason| reason.starts_with("$response.body: ")));
+
+        let header = criterion("context: $response.header.etag\ncondition: $statusCode == 200\n");
+        assert!(!criteria_read_body(std::slice::from_ref(&header)));
+        let evaluation =
+            evaluate_criterion_detailed(&header, &eval, Some(&response), &RegexCache::new());
+        assert!(evaluation.matched);
+        assert!(evaluation.unavailable.is_none());
+    }
+
+    fn spec_document(workflow_actions: &str, step_actions: &str) -> ArazzoSpec {
+        let yaml = format!(
+            "arazzo: 1.1.0
+info: {{title: t, version: '1'}}
+sourceDescriptions: [{{name: files, url: ./files.json, type: openapi}}]
+components:
+  successActions:
+    inspect: {{name: inspect, type: end, criteria: [{{context: $response.body, condition: ok, type: regex}}]}}
+    quiet: {{name: inspect, type: end}}
+  failureActions:
+    inspect: {{name: inspect, type: end, criteria: [{{context: $response.body, condition: error, type: regex}}]}}
+    quiet: {{name: inspect, type: end}}
+workflows:
+  - workflowId: flow
+{workflow_actions}
+    steps:
+      - stepId: download
+        operationId: getReport
+{step_actions}
+"
+        );
+        serde_yaml_ng::from_str(&yaml).unwrap_or_else(|err| panic!("{yaml}: {err}"))
+    }
+
+    fn first_step_reads(spec: &ArazzoSpec) -> bool {
+        let workflow = &spec.workflows[0];
+        step_reads_body_as_text(spec, workflow, &workflow.steps[0])
+    }
+
+    #[test]
+    fn workflow_level_actions_apply_unless_a_step_action_shares_their_name() {
+        for (field, step_field) in [
+            ("successActions", "onSuccess"),
+            ("failureActions", "onFailure"),
+        ] {
+            let inline = format!(
+                "    {field}: [{{name: inspect, type: end, criteria: [{{context: $response.body, condition: x, type: regex}}]}}]"
+            );
+            let referenced = format!("    {field}: [{{reference: $components.{field}.inspect}}]");
+            for workflow_actions in [inline, referenced] {
+                assert!(
+                    first_step_reads(&spec_document(&workflow_actions, "")),
+                    "{workflow_actions}"
+                );
+                let other_name = format!("        {step_field}: [{{name: other, type: end}}]");
+                assert!(
+                    first_step_reads(&spec_document(&workflow_actions, &other_name)),
+                    "{workflow_actions} / {other_name}"
+                );
+                for overriding in [
+                    format!("        {step_field}: [{{name: inspect, type: end}}]"),
+                    format!("        {step_field}: [{{reference: $components.{field}.quiet}}]"),
+                ] {
+                    assert!(
+                        !first_step_reads(&spec_document(&workflow_actions, &overriding)),
+                        "{workflow_actions} / {overriding}"
+                    );
+                }
+            }
+        }
+        assert!(!first_step_reads(&spec_document("", "")));
     }
 }

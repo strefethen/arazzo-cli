@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as `last attempt: success criteria not met (status=503, body=...)`. Retries
   happen exactly as before. Scripts that compare the whole message need
   updating; a prefix match keeps working.
+- **`nonTextualResponseBody` sees workflow-level actions** — `validate` now
+  also warns when the only text read of a bytes `$response.body` is in a
+  workflow's `successActions` or `failureActions` criteria, inline or by
+  component reference, since those actions apply to every step. A step action
+  with the same `name` replaces the workflow action for that step, exactly as
+  at run time, so a step that overrides the body-reading action stays silent.
+  A `simple` criterion whose `context` is `$response.body` keeps warning: the
+  runtime resolves that context, and a bytes body fails it as unavailable.
 
 ## [0.11.0] - 2026-11-29
 

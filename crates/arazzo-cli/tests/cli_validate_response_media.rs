@@ -173,6 +173,81 @@ fn other_body_reads_that_need_text_warn() {
     }
 }
 
+fn plain_step() -> Value {
+    json!({"stepId": "download", "operationId": "getReport"})
+}
+
+fn with_workflow_actions(mut document: Value, field: &str, actions: Value) -> Value {
+    document["workflows"][0][field] = actions;
+    document["components"] = json!({
+        "successActions": {
+            "inspect": {"name": "inspect", "type": "end",
+                "criteria": [{"context": "$response.body", "condition": "ok", "type": "regex"}]},
+            "quiet": {"name": "inspect", "type": "end"}
+        },
+        "failureActions": {
+            "inspect": {"name": "inspect", "type": "end",
+                "criteria": [{"context": "$response.body", "condition": "error", "type": "regex"}]},
+            "quiet": {"name": "inspect", "type": "end"}
+        }
+    });
+    document
+}
+
+fn workflow_action_forms(field: &str) -> [Value; 2] {
+    [
+        json!([{"name": "inspect", "type": "end",
+            "criteria": [{"context": "$response.body", "condition": "x", "type": "regex"}]}]),
+        json!([{"reference": format!("$components.{field}.inspect")}]),
+    ]
+}
+
+#[test]
+fn a_workflow_level_action_that_reads_the_body_warns_for_each_step_it_applies_to() {
+    for field in ["successActions", "failureActions"] {
+        for actions in workflow_action_forms(field) {
+            let flow = with_workflow_actions(spec(plain_step()), field, actions);
+            assert_warns(
+                &Fixture::new(&flow, Some(&octet_stream())),
+                "application/octet-stream",
+            );
+        }
+    }
+}
+
+#[test]
+fn no_warning_when_the_step_overrides_the_body_reading_workflow_action_by_name() {
+    for (field, step_field) in [
+        ("successActions", "onSuccess"),
+        ("failureActions", "onFailure"),
+    ] {
+        for actions in workflow_action_forms(field) {
+            for overriding in [
+                json!([{"name": "inspect", "type": "end"}]),
+                json!([{"reference": format!("$components.{field}.quiet")}]),
+            ] {
+                let mut step = plain_step();
+                step[step_field] = overriding;
+                let flow = with_workflow_actions(spec(step), field, actions.clone());
+                assert_silent(&Fixture::new(&flow, Some(&octet_stream())));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_simple_criterion_whose_context_is_the_body_warns() {
+    let step = json!({"stepId": "download", "operationId": "getReport",
+        "successCriteria": [{"context": "$response.body", "condition": "$statusCode == 200"}]});
+    assert_warns(
+        &Fixture::new(&spec(step), Some(&octet_stream())),
+        "application/octet-stream",
+    );
+    let step = json!({"stepId": "download", "operationId": "getReport",
+        "successCriteria": [{"context": "$response.header.etag", "condition": "$statusCode == 200"}]});
+    assert_silent(&Fixture::new(&spec(step), Some(&octet_stream())));
+}
+
 #[test]
 fn a_referenced_response_and_a_default_only_response_are_followed() {
     let referenced = document(json!({"200": {"$ref": "#/components/responses/Bytes"}}));
