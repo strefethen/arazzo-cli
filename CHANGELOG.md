@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **MCP `validate_spec` warns before a bytes body is read as text** — the
+  tool now runs the `nonTextualResponseBody` check that `validate` runs, on a
+  document that passes validation, and reports it in `warnings` with
+  `path: "workflows[i].steps[j]"`. Source descriptions are read through the
+  same loader `run_workflow` uses, under the server's allowed roots and
+  document size limit, and never over the network; a source the policy
+  refuses or that cannot be loaded produces no warning and no error. Every
+  `validate_spec` error and warning now also carries `kind`, the diagnostic
+  name `validate --json` already reports, such as `nonTextualResponseBody`.
+  Library callers get `response_body_media_warnings_with_loader`, which
+  acquires each source through a `SourceDocumentLoader`.
+
 ### Fixed
 
 - **An unusable `x-response-charset` no longer reads as absent at run time** —

@@ -391,6 +391,75 @@ fn verbatim_canonical_roots_match_plain_disk_paths_and_still_contain() {
     }
 }
 
+const BYTES_OPENAPI: &str = "openapi: 3.0.3\ninfo: {title: Reports, version: '1'}\nservers: [{url: https://example.com}]\npaths:\n  /report:\n    get:\n      operationId: getReport\n      responses: {'200': {description: OK, content: {application/octet-stream: {schema: {type: string, format: binary}}}}}\n";
+
+fn text_read_spec(url: &str) -> String {
+    format!("arazzo: 1.1.0\ninfo: {{title: Reports, version: '1'}}\nsourceDescriptions: [{{name: api, url: '{url}', type: openapi}}]\nworkflows: [{{workflowId: report, steps: [{{stepId: download, operationId: getReport, successCriteria: [{{context: $response.body, condition: '^id,', type: regex}}]}}]}}]\n")
+}
+
+fn validate_result(state: &ServerState, path: &Path) -> Value {
+    let result = handlers::validate_spec(state, &json!({"file_path": path})).unwrap();
+    assert_eq!(result["isError"], false, "{result}");
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+fn native_warning_count(spec: &str, base: &Path) -> usize {
+    let spec = arazzo_validate::parse_bytes(spec.as_bytes()).unwrap();
+    arazzo_runtime::response_body_media_warnings(&spec, Some(base)).len()
+}
+
+#[test]
+fn validate_spec_warns_on_a_text_read_of_a_bytes_body_from_a_source_inside_the_roots() {
+    let fixture = Fixture::new();
+    fixture.write("reports.openapi.yaml", BYTES_OPENAPI);
+    let path = fixture.write(
+        "report.arazzo.yaml",
+        text_read_spec("./reports.openapi.yaml"),
+    );
+    let parsed = validate_result(&fixture.state(), &path);
+    assert_eq!(parsed["valid"], true, "{parsed}");
+    let warnings = parsed["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{parsed}");
+    assert_eq!(warnings[0]["source"], "validation");
+    assert_eq!(warnings[0]["kind"], "nonTextualResponseBody");
+    assert_eq!(warnings[0]["path"], "workflows[0].steps[0]");
+    let message = warnings[0]["message"].as_str().unwrap();
+    assert!(message.contains("application/octet-stream"), "{message}");
+    assert!(message.contains("x-response-charset"), "{message}");
+}
+
+#[test]
+fn validate_spec_does_not_read_a_source_the_file_policy_refuses() {
+    let fixture = Fixture::new();
+    let outside = fixture.0.with_extension("outside-validate-source");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join(CANARY), BYTES_OPENAPI).unwrap();
+    let outside_name = outside.file_name().unwrap().to_str().unwrap();
+    fixture.write(".hidden.openapi.yaml", BYTES_OPENAPI);
+    let mut oversized = BYTES_OPENAPI.as_bytes().to_vec();
+    oversized.extend_from_slice(b"#");
+    oversized.resize(4 * 1024 * 1024 + 1, b' ');
+    fixture.write("oversized.openapi.yaml", oversized);
+    let state = fixture.state();
+    for url in [
+        format!("../{outside_name}/{CANARY}"),
+        outside.join(CANARY).to_str().unwrap().to_string(),
+        "./.hidden.openapi.yaml".to_string(),
+        "./oversized.openapi.yaml".to_string(),
+    ] {
+        let spec = text_read_spec(&url);
+        assert_eq!(native_warning_count(&spec, &fixture.0), 1, "{url}");
+        let path = fixture.write("refused.arazzo.yaml", &spec);
+        let parsed = validate_result(&state, &path);
+        assert_eq!(parsed["valid"], true, "{url}: {parsed}");
+        assert_eq!(parsed["warnings"], json!([]), "{url}: {parsed}");
+        assert!(parsed.get("errors").is_none(), "{url}: {parsed}");
+        let text = parsed.to_string();
+        assert!(!text.contains(CANARY), "{url}: {text}");
+        assert!(!text.contains(outside.to_str().unwrap()), "{url}: {text}");
+    }
+}
+
 #[test]
 fn referenced_openapi_bytes_come_from_the_bounded_loader() {
     let fixture = Fixture::new();

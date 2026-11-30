@@ -463,12 +463,17 @@ fn referenced_sources_outside_the_root_are_denied_without_leaking_their_contents
 fn oversized_requests_end_the_session_and_oversized_results_return_the_limit_error() {
     let root = Root::new();
     let openapi = root.write("allowed/openapi.yaml", OPENAPI);
+    let arazzo = root.write(
+        "allowed/small.arazzo.yaml",
+        "arazzo: 1.1.0\ninfo: {title: Small, version: '1'}\nsourceDescriptions: [{name: api, url: 'https://example.com/openapi.yaml', type: openapi}]\nworkflows: [{workflowId: list, steps: [{stepId: list, operationId: listItems}]}]\n",
+    );
     let allowed = || Some(vec![root.dir("allowed")]);
 
     let mut unlimited = Session::start(&[], allowed(), McpLimits::default());
     let generated = unlimited.call("generate_workflow", json!({"file_path": openapi}));
     let generated_bytes = tool_text(&generated).len();
-    let validated = unlimited.call("validate_spec", json!({"file_path": openapi}));
+    let validated = unlimited.call("validate_spec", json!({"file_path": arazzo}));
+    assert_eq!(outcome(&validated).1["valid"], true, "{validated}");
     assert!(tool_text(&validated).len() < generated_bytes);
     assert!(unlimited.finish(WAIT).is_empty());
 
@@ -485,7 +490,7 @@ fn oversized_requests_end_the_session_and_oversized_results_return_the_limit_err
     assert!(is_error, "{over}");
     assert_eq!(result["code"], "MCP_LIMIT_EXCEEDED");
     assert!(!over.to_string().contains("openapi:"), "{over}");
-    let within = capped.call("validate_spec", json!({"file_path": openapi}));
+    let within = capped.call("validate_spec", json!({"file_path": arazzo}));
     assert!(!outcome(&within).0, "{within}");
     assert!(capped.finish(WAIT).is_empty());
 

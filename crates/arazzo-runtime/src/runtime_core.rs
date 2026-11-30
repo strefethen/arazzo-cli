@@ -145,7 +145,10 @@ use payload::{
 use regex_cache::RegexCache;
 use replay::{ReplayKey, ReplayState};
 use response_body::{truncate_with_ellipsis, BodyView};
-pub use response_media_lint::{response_body_media_warnings, ResponseBodyMediaWarning};
+pub use response_media_lint::{
+    response_body_media_warnings, response_body_media_warnings_with_loader,
+    ResponseBodyMediaWarning,
+};
 pub use run_record::{RunRequestMetadata, RunResponseMetadata, RunStepOutcome, RunStepRecord};
 pub use source_document::SourceDocumentLoader;
 pub use state::Engine;

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use arazzo_expr::{
     classify_value_string, parse_runtime_expression, parse_simple_condition,
@@ -14,6 +15,7 @@ use serde_yaml_ng::Value as Yaml;
 
 use super::document_set::DocumentSet;
 use super::operation_target::{bind_openapi, index_operations, OperationLookup};
+use super::source_document::SourceDocumentLoader;
 use super::{applicable_actions, OperationIndex, OperationOrigin};
 
 const MAX_REFERENCE_HOPS: usize = 8;
@@ -31,6 +33,22 @@ pub struct ResponseBodyMediaWarning {
 pub fn response_body_media_warnings(
     spec: &ArazzoSpec,
     source_base_dir: Option<&Path>,
+) -> Vec<ResponseBodyMediaWarning> {
+    media_warnings(spec, source_base_dir, None)
+}
+
+pub fn response_body_media_warnings_with_loader(
+    spec: &ArazzoSpec,
+    source_base_dir: Option<&Path>,
+    loader: Arc<dyn SourceDocumentLoader>,
+) -> Vec<ResponseBodyMediaWarning> {
+    media_warnings(spec, source_base_dir, Some(loader))
+}
+
+fn media_warnings(
+    spec: &ArazzoSpec,
+    source_base_dir: Option<&Path>,
+    loader: Option<Arc<dyn SourceDocumentLoader>>,
 ) -> Vec<ResponseBodyMediaWarning> {
     let candidates: Vec<(usize, usize, &str, &Step)> = spec
         .workflows
@@ -61,6 +79,7 @@ pub fn response_body_media_warnings(
     let Ok(mut documents) = DocumentSet::new(spec, source_base_dir, Vec::new()) else {
         return Vec::new();
     };
+    documents.set_source_document_loader(loader);
     let mut ops = OperationIndex::default();
     let mut bound = BTreeMap::new();
     for sd in &spec.source_descriptions {

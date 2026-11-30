@@ -446,18 +446,21 @@ pub fn validate_spec(state: &ServerState, args: &Value) -> Result<Value, String>
     };
 
     match arazzo_validate::parse_bytes_with_diagnostics(&document.bytes) {
-        Ok((spec, warnings)) => tool_ok(
-            state,
-            &json!({
-                "valid": true,
-                "file": file_path,
-                "version": spec.arazzo,
-                "title": spec.info.title,
-                "workflows": spec.workflows.len(),
-                "sources": spec.source_descriptions.len(),
-                "warnings": build_validate_warnings(&warnings),
-            }),
-        ),
+        Ok((spec, mut warnings)) => {
+            warnings.extend(response_body_media_diagnostics(state, &spec, file_path));
+            tool_ok(
+                state,
+                &json!({
+                    "valid": true,
+                    "file": file_path,
+                    "version": spec.arazzo,
+                    "title": spec.info.title,
+                    "workflows": spec.workflows.len(),
+                    "sources": spec.source_descriptions.len(),
+                    "warnings": build_validate_warnings(&warnings),
+                }),
+            )
+        }
         Err(err) => {
             let errors = build_validate_errors(&err);
             let warnings = match &err {
@@ -477,19 +480,42 @@ pub fn validate_spec(state: &ServerState, args: &Value) -> Result<Value, String>
     }
 }
 
+fn response_body_media_diagnostics(
+    state: &ServerState,
+    spec: &ArazzoSpec,
+    file_path: &str,
+) -> Vec<arazzo_validate::Diagnostic> {
+    arazzo_runtime::response_body_media_warnings_with_loader(
+        spec,
+        Path::new(file_path).parent(),
+        state.source_document_loader(),
+    )
+    .into_iter()
+    .map(|warning| arazzo_validate::Diagnostic {
+        severity: arazzo_validate::Severity::Warning,
+        kind: arazzo_validate::ValidationErrorKind::NonTextualResponseBody,
+        path: format!(
+            "workflows[{}].steps[{}]",
+            warning.workflow_index, warning.step_index
+        ),
+        message: warning.message,
+    })
+    .collect()
+}
+
 /// Renders non-fatal diagnostics in the same shape `validate_spec` uses for
 /// errors, so agents parse one entry format.
 fn build_validate_warnings(warnings: &[arazzo_validate::Diagnostic]) -> Vec<Value> {
-    warnings
-        .iter()
-        .map(|item| {
-            json!({
-                "source": "validation",
-                "path": if item.path.is_empty() { Value::Null } else { Value::String(item.path.clone()) },
-                "message": project_failure_text(&item.message),
-            })
-        })
-        .collect()
+    warnings.iter().map(build_validation_diagnostic).collect()
+}
+
+fn build_validation_diagnostic(item: &arazzo_validate::Diagnostic) -> Value {
+    json!({
+        "source": "validation",
+        "kind": item.kind.name(),
+        "path": if item.path.is_empty() { Value::Null } else { Value::String(item.path.clone()) },
+        "message": project_failure_text(&item.message),
+    })
 }
 
 fn build_validate_errors(err: &arazzo_validate::Error) -> Vec<Value> {
@@ -497,19 +523,17 @@ fn build_validate_errors(err: &arazzo_validate::Error) -> Vec<Value> {
         arazzo_validate::Error::Validation(report) => report
             .errors
             .iter()
-            .map(|item| {
-                json!({
-                    "source": "validation",
-                    "path": if item.path.is_empty() { Value::Null } else { Value::String(item.path.clone()) },
-                    "message": project_failure_text(&item.message),
-                })
-            })
+            .map(build_validation_diagnostic)
             .collect(),
         arazzo_validate::Error::ReadFile(inner) => {
-            vec![json!({ "source": "readFile", "message": project_failure_text(&inner.to_string()) })]
+            vec![
+                json!({ "source": "readFile", "message": project_failure_text(&inner.to_string()) }),
+            ]
         }
         arazzo_validate::Error::ParseYaml(inner) => {
-            vec![json!({ "source": "parseYaml", "message": project_failure_text(&inner.to_string()) })]
+            vec![
+                json!({ "source": "parseYaml", "message": project_failure_text(&inner.to_string()) }),
+            ]
         }
         arazzo_validate::Error::ComponentResolution(msg) => {
             vec![json!({ "source": "componentResolution", "message": project_failure_text(msg) })]

@@ -572,7 +572,7 @@ Without the field, the failure reason names the fix: "response body is bytes (ap
 | `invalidResponseCharset` | warning | The field is on a `workflowId` or `channelPath` step, which receives no HTTP response. |
 | `nonTextualResponseBody` | warning | The step reads `$response.body` as text, does not set the field, and its operation declares only non-textual success responses. |
 
-`nonTextualResponseBody` looks at a criterion context or condition, a JSON Pointer into the body, `{}` interpolation and a Selector Object context, in the step's own `successCriteria`, `onSuccess` and `onFailure` criteria and outputs. It does not scan the workflow-level `successActions` or `failureActions` a step inherits. It reads the operation's `2XX` responses (`default` when there are none); a response with no `content` (such as `204`), a range such as `*/*`, or any textual type means no warning. A whole `$response.body` output is not a text read. Only local source descriptions are read; one that cannot be loaded, or an operation that cannot be resolved, produces no warning. `--strict` turns the warning into an error. The MCP `validate_spec` tool does not run this check; it does report `invalidResponseCharset`.
+`nonTextualResponseBody` looks at a criterion context or condition, a JSON Pointer into the body, `{}` interpolation and a Selector Object context, in the step's own `successCriteria`, `onSuccess` and `onFailure` criteria and outputs. It does not scan the workflow-level `successActions` or `failureActions` a step inherits. It reads the operation's `2XX` responses (`default` when there are none); a response with no `content` (such as `204`), a range such as `*/*`, or any textual type means no warning. A whole `$response.body` output is not a text read. Only local source descriptions are read; one that cannot be loaded, or an operation that cannot be resolved, produces no warning. `--strict` turns the warning into an error. The MCP `validate_spec` tool runs the same check on a valid document and reads source descriptions under the server's file policy and document size limit, so a source outside the allowed roots or over the limit produces no warning.
 
 ## How It Works
 
@@ -984,7 +984,7 @@ Not restricted:
 | `list_workflows` | Discover all workflows across loaded specs (IDs, summaries, inputs, outputs) |
 | `describe_workflow` | Full input schema, output names, step summaries, and source descriptions for a workflow |
 | `run_workflow` | Execute a workflow with inputs and return structured outputs. Supports `dry_run`, `parallel`, and timeout options. |
-| `validate_spec` | Validate an Arazzo spec YAML file and return any errors |
+| `validate_spec` | Validate an Arazzo spec YAML file and return any errors and warnings, each with its `kind`, including `nonTextualResponseBody` |
 
 **Authoring assistance**
 

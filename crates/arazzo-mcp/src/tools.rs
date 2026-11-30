@@ -73,7 +73,7 @@ pub fn definitions(state: &ServerState) -> Vec<Value> {
         }),
         json!({
             "name": "validate_spec",
-            "description": "Validate an Arazzo spec YAML file. Returns whether the spec is valid and any validation errors found.",
+            "description": "Validate an Arazzo spec YAML file. Returns whether the spec is valid, any validation errors, and warnings, each with its kind. On a valid spec this includes nonTextualResponseBody: a step that reads $response.body as text from an operation whose local OpenAPI source declares only non-textual success responses. Source descriptions are read under the server's file policy; one it refuses or cannot load produces no warning.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
