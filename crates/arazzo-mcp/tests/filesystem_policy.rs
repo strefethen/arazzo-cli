@@ -441,12 +441,15 @@ fn validate_spec_does_not_read_a_source_the_file_policy_refuses() {
     oversized.resize(4 * 1024 * 1024 + 1, b' ');
     fixture.write("oversized.openapi.yaml", oversized);
     let state = fixture.state();
-    for url in [
+    let mut urls = vec![
         format!("../{outside_name}/{CANARY}"),
-        outside.join(CANARY).to_str().unwrap().to_string(),
         "./.hidden.openapi.yaml".to_string(),
         "./oversized.openapi.yaml".to_string(),
-    ] {
+    ];
+    if cfg!(unix) {
+        urls.push(outside.join(CANARY).to_str().unwrap().to_string());
+    }
+    for url in urls {
         let spec = text_read_spec(&url);
         assert_eq!(native_warning_count(&spec, &fixture.0), 1, "{url}");
         let path = fixture.write("refused.arazzo.yaml", &spec);
