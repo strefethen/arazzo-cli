@@ -390,7 +390,7 @@ fn document_self_uri(
 ) -> Result<Option<String>, arazzo_spec::YamlAdmissionError> {
     let root = match arazzo_spec::parse_yaml_value(&document.data) {
         Ok(root) => root,
-        Err(err) if err.is_node_budget_exceeded() => return Err(err),
+        Err(err) if err.is_budget_exceeded() => return Err(err),
         Err(_) => return Ok(None),
     };
     Ok(root

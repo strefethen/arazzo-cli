@@ -402,7 +402,7 @@ async fn an_unprovided_reference_is_refused_rather_than_read_from_the_document_d
 }
 
 fn alias_bomb(document: String) -> String {
-    let leaves = vec!["x"; 1500].join(", ");
+    let leaves = vec!["0"; 1500].join(", ");
     let level = |alias: &str| vec![alias; 40].join(", ");
     format!(
         "{document}x-bomb:\n  a: &a [{leaves}]\n  b: &b [{}]\n  c: &c [{}]\n  d: [{}]\n",
@@ -446,6 +446,49 @@ async fn a_local_alias_bomb_is_a_document_set_parse_error_at_binding() {
     assert_eq!(err.kind, RuntimeErrorKind::SourceDescriptionParse);
     assert_names(&err.message, SOURCE, "source description");
     assert_names(&err.message, "YAML node budget exceeded", "admission rule");
+}
+
+fn scalar_alias_bomb(document: String) -> String {
+    format!(
+        "{document}x-p: &p \"{}\"\nx-b: [{}]\n",
+        "A".repeat(65_536),
+        vec!["*p"; 2000].join(",")
+    )
+}
+
+#[tokio::test]
+async fn a_provided_scalar_alias_bomb_is_a_document_set_parse_error_not_an_unresolved_reference() {
+    let self_uri = "https://documents.example.com/petstore.openapi.yaml";
+    let bomb = scalar_alias_bomb(openapi_document("http://bomb.invalid", Some(self_uri)));
+
+    let err = build_error(
+        spec_with(None, self_uri),
+        None,
+        vec![(bomb.into_bytes(), None)],
+    );
+
+    assert_eq!(err.kind, RuntimeErrorKind::SourceDescriptionParse);
+    assert_names(&err.message, "provided source document \"#1\"", "document");
+    assert_names(&err.message, "YAML byte budget exceeded", "admission rule");
+}
+
+#[tokio::test]
+async fn a_local_scalar_alias_bomb_is_a_document_set_parse_error_at_binding() {
+    let dir = TempDir::new();
+    dir.write(
+        "petstore.openapi.yaml",
+        &scalar_alias_bomb(openapi_document("http://bomb.invalid", None)),
+    );
+
+    let err = build_error(
+        spec_with(None, "./petstore.openapi.yaml"),
+        Some(dir.path()),
+        vec![],
+    );
+
+    assert_eq!(err.kind, RuntimeErrorKind::SourceDescriptionParse);
+    assert_names(&err.message, SOURCE, "source description");
+    assert_names(&err.message, "YAML byte budget exceeded", "admission rule");
 }
 
 #[tokio::test]

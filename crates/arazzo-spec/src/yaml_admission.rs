@@ -10,6 +10,8 @@ use serde_yaml_ng::{Mapping, Sequence, Value};
 
 const YAML_NODES_PER_INPUT_BYTE: usize = 16;
 const YAML_NODE_ALLOWANCE: usize = 1024;
+const YAML_TEXT_BYTES_PER_INPUT_BYTE: usize = 3;
+const YAML_TEXT_BYTE_ALLOWANCE: usize = 64 * 1024;
 
 pub fn yaml_node_budget(input_bytes: usize) -> usize {
     input_bytes
@@ -17,33 +19,50 @@ pub fn yaml_node_budget(input_bytes: usize) -> usize {
         .saturating_add(YAML_NODE_ALLOWANCE)
 }
 
-pub fn parse_yaml_value(data: &[u8]) -> Result<Value, YamlAdmissionError> {
-    parse_yaml_value_within(data, yaml_node_budget(data.len()))
+pub fn yaml_byte_budget(input_bytes: usize) -> usize {
+    input_bytes
+        .saturating_mul(YAML_TEXT_BYTES_PER_INPUT_BYTE)
+        .saturating_add(YAML_TEXT_BYTE_ALLOWANCE)
 }
 
-fn parse_yaml_value_within(data: &[u8], budget: usize) -> Result<Value, YamlAdmissionError> {
-    let meter = NodeMeter {
-        budget,
+pub fn parse_yaml_value(data: &[u8]) -> Result<Value, YamlAdmissionError> {
+    parse_yaml_value_within(
+        data,
+        yaml_node_budget(data.len()),
+        yaml_byte_budget(data.len()),
+    )
+}
+
+fn parse_yaml_value_within(
+    data: &[u8],
+    node_budget: usize,
+    byte_budget: usize,
+) -> Result<Value, YamlAdmissionError> {
+    let meter = AdmissionMeter {
+        node_budget,
+        byte_budget,
         input_bytes: data.len(),
-        spent: Cell::new(0),
+        nodes: Cell::new(0),
+        text_bytes: Cell::new(0),
+        exceeded: Cell::new(None),
     };
     BudgetedValue(&meter)
         .deserialize(serde_yaml_ng::Deserializer::from_slice(data))
         .map_err(|error| YamlAdmissionError {
             error,
-            node_budget_exceeded: meter.exceeded(),
+            exceeded: meter.exceeded.get(),
         })
 }
 
 #[derive(Debug)]
 pub struct YamlAdmissionError {
     error: serde_yaml_ng::Error,
-    node_budget_exceeded: bool,
+    exceeded: Option<Budget>,
 }
 
 impl YamlAdmissionError {
-    pub fn is_node_budget_exceeded(&self) -> bool {
-        self.node_budget_exceeded
+    pub fn is_budget_exceeded(&self) -> bool {
+        self.exceeded.is_some()
     }
 }
 
@@ -65,27 +84,46 @@ impl From<YamlAdmissionError> for serde_yaml_ng::Error {
     }
 }
 
-struct NodeMeter {
-    budget: usize,
-    input_bytes: usize,
-    spent: Cell<usize>,
+#[derive(Debug, Clone, Copy)]
+enum Budget {
+    Nodes,
+    TextBytes,
 }
 
-impl NodeMeter {
-    fn spend<E: de::Error>(&self) -> Result<(), E> {
-        let spent = self.spent.get().saturating_add(1);
-        self.spent.set(spent);
-        if self.exceeded() {
+struct AdmissionMeter {
+    node_budget: usize,
+    byte_budget: usize,
+    input_bytes: usize,
+    nodes: Cell<usize>,
+    text_bytes: Cell<usize>,
+    exceeded: Cell<Option<Budget>>,
+}
+
+impl AdmissionMeter {
+    fn spend_node<E: de::Error>(&self) -> Result<(), E> {
+        let nodes = self.nodes.get().saturating_add(1);
+        if nodes > self.node_budget {
+            self.exceeded.set(Some(Budget::Nodes));
             return Err(E::custom(NodeBudgetExceeded {
-                budget: self.budget,
+                budget: self.node_budget,
                 input_bytes: self.input_bytes,
             }));
         }
+        self.nodes.set(nodes);
         Ok(())
     }
 
-    fn exceeded(&self) -> bool {
-        self.spent.get() > self.budget
+    fn spend_text<E: de::Error>(&self, len: usize) -> Result<(), E> {
+        let text_bytes = self.text_bytes.get().saturating_add(len);
+        if text_bytes > self.byte_budget {
+            self.exceeded.set(Some(Budget::TextBytes));
+            return Err(E::custom(ByteBudgetExceeded {
+                budget: self.byte_budget,
+                input_bytes: self.input_bytes,
+            }));
+        }
+        self.text_bytes.set(text_bytes);
+        Ok(())
     }
 }
 
@@ -105,14 +143,30 @@ impl fmt::Display for NodeBudgetExceeded {
     }
 }
 
+struct ByteBudgetExceeded {
+    budget: usize,
+    input_bytes: usize,
+}
+
+impl fmt::Display for ByteBudgetExceeded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "YAML byte budget exceeded: alias expansion materializes more than {} bytes of \
+             string, key and tag text from {} input bytes (limit: {} bytes per input byte plus {})",
+            self.budget, self.input_bytes, YAML_TEXT_BYTES_PER_INPUT_BYTE, YAML_TEXT_BYTE_ALLOWANCE
+        )
+    }
+}
+
 #[derive(Clone, Copy)]
-struct BudgetedValue<'m>(&'m NodeMeter);
+struct BudgetedValue<'m>(&'m AdmissionMeter);
 
 impl<'de> DeserializeSeed<'de> for BudgetedValue<'_> {
     type Value = Value;
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Value, D::Error> {
-        self.0.spend()?;
+        self.0.spend_node()?;
         deserializer.deserialize_any(self)
     }
 }
@@ -141,10 +195,12 @@ impl<'de> Visitor<'de> for BudgetedValue<'_> {
     }
 
     fn visit_str<E: de::Error>(self, value: &str) -> Result<Value, E> {
+        self.0.spend_text(value.len())?;
         Ok(Value::String(value.to_owned()))
     }
 
     fn visit_string<E: de::Error>(self, value: String) -> Result<Value, E> {
+        self.0.spend_text(value.len())?;
         Ok(Value::String(value))
     }
 
@@ -180,7 +236,7 @@ impl<'de> Visitor<'de> for BudgetedValue<'_> {
     }
 
     fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<Value, A::Error> {
-        let (tag, contents) = data.variant_seed(TagName)?;
+        let (tag, contents) = data.variant_seed(TagName(self.0))?;
         let value = contents.newtype_variant_seed(self)?;
         Ok(Value::Tagged(Box::new(TaggedValue { tag, value })))
     }
@@ -201,9 +257,9 @@ impl fmt::Display for DuplicateKey<'_> {
     }
 }
 
-struct TagName;
+struct TagName<'m>(&'m AdmissionMeter);
 
-impl<'de> DeserializeSeed<'de> for TagName {
+impl<'de> DeserializeSeed<'de> for TagName<'_> {
     type Value = Tag;
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Tag, D::Error> {
@@ -211,7 +267,7 @@ impl<'de> DeserializeSeed<'de> for TagName {
     }
 }
 
-impl<'de> Visitor<'de> for TagName {
+impl<'de> Visitor<'de> for TagName<'_> {
     type Value = Tag;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -219,15 +275,21 @@ impl<'de> Visitor<'de> for TagName {
     }
 
     fn visit_str<E: de::Error>(self, tag: &str) -> Result<Tag, E> {
-        self.visit_string(tag.to_owned())
+        self.0.spend_text(tag.len())?;
+        nonempty_tag(tag.to_owned())
     }
 
     fn visit_string<E: de::Error>(self, tag: String) -> Result<Tag, E> {
-        if tag.is_empty() {
-            return Err(E::custom("empty YAML tag is not allowed"));
-        }
-        Ok(Tag::new(tag))
+        self.0.spend_text(tag.len())?;
+        nonempty_tag(tag)
     }
+}
+
+fn nonempty_tag<E: de::Error>(tag: String) -> Result<Tag, E> {
+    if tag.is_empty() {
+        return Err(E::custom("empty YAML tag is not allowed"));
+    }
+    Ok(Tag::new(tag))
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ sourceDescriptions:
 ";
 
 fn alias_bomb() -> String {
-    let leaves = vec!["x"; 1500].join(", ");
+    let leaves = vec!["0"; 1500].join(", ");
     let level = |alias: &str| vec![alias; 40].join(", ");
     format!(
         "{HEADER}workflows:\n  - workflowId: wf\n    steps:\n      - stepId: s\n        operationId: op\n        x-bomb:\n          a: &a [{leaves}]\n          b: &b [{}]\n          c: &c [{}]\n          d: [{}]\n",
@@ -38,6 +38,28 @@ fn alias_bomb_is_a_yaml_parse_error_naming_the_node_budget() {
         }
         Err(other) => panic!("expected a YAML parse error, got: {other}"),
         Ok(_) => panic!("alias bomb must be rejected"),
+    }
+}
+
+#[test]
+fn scalar_alias_bomb_is_a_yaml_parse_error_naming_the_byte_budget() {
+    let bomb = format!(
+        "{HEADER}x-p: &p \"{}\"\nx-b: [{}]\n",
+        "A".repeat(65_536),
+        vec!["*p"; 2000].join(",")
+    );
+    match parse_bytes_with_diagnostics(bomb.as_bytes()) {
+        Err(Error::ParseYaml(error)) => {
+            let message = error.to_string();
+            let budget = arazzo_spec::yaml_byte_budget(bomb.len());
+            assert!(
+                message.contains("YAML byte budget exceeded")
+                    && message.contains(&format!("more than {budget} bytes")),
+                "{message}"
+            );
+        }
+        Err(other) => panic!("expected a YAML parse error, got: {other}"),
+        Ok(_) => panic!("scalar alias bomb must be rejected"),
     }
 }
 

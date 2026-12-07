@@ -57,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at run time, so a step that overrides the body-reading action stays silent.
   A `simple` criterion whose `context` is `$response.body` keeps warning: the
   runtime resolves that context, and a bytes body fails it as unavailable.
+- **YAML aliases can no longer copy long text without limit** — a document
+  whose aliases repeat long strings, mapping keys or tags past 3 bytes of text
+  per input byte plus 64 KiB is now refused with the same parse error as the
+  node budget, in every command that reads YAML. A small file could otherwise
+  make the parser allocate gigabytes.
 
 ## [0.11.0] - 2026-11-29
 

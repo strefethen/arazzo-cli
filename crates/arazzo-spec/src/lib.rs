@@ -31,7 +31,9 @@ pub use step_expression::{
     StepValuePathSegment,
 };
 pub use workflow_dependency::{classify_workflow_dependency, WorkflowDependency};
-pub use yaml_admission::{parse_yaml_value, yaml_node_budget, YamlAdmissionError};
+pub use yaml_admission::{
+    parse_yaml_value, yaml_byte_budget, yaml_node_budget, YamlAdmissionError,
+};
 
 /// Every field left over once an Arazzo object's known fields are matched,
 /// keyed by wire name. This is a superset of the `x-*` prefixed

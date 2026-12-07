@@ -852,7 +852,7 @@ const BOMB_ARAZZO: &str = "arazzo: 1.1.0\ninfo: {title: Bomb, version: '1'}\nsou
 const BOMB_OPENAPI: &str = "openapi: 3.0.3\ninfo: {title: Bomb, version: '1'}\nservers: [{url: 'http://127.0.0.1:9'}]\npaths:\n  /items:\n    get:\n      operationId: listItems\n      responses: {'200': {description: OK}}\n";
 
 fn alias_bomb(document: &str) -> String {
-    let leaves = vec!["x"; 1500].join(", ");
+    let leaves = vec!["0"; 1500].join(", ");
     let level = |alias: &str| vec![alias; 40].join(", ");
     let bomb = format!(
         "{document}x-bomb:\n  a: &a [{leaves}]\n  b: &b [{}]\n  c: &c [{}]\n  d: [{}]\n",
@@ -906,4 +906,53 @@ fn openapi_alias_bomb_is_refused_by_run_source_loading_and_generate() {
     let message = stderr(&generated);
     assert!(message.starts_with("parsing OpenAPI spec: "), "{message}");
     assert_names_node_budget(&message);
+}
+
+fn scalar_alias_bomb(document: &str) -> String {
+    let bomb = format!(
+        "{document}x-p: &p \"{}\"\nx-b: [{}]\n",
+        "A".repeat(65_536),
+        vec!["*p"; 2000].join(",")
+    );
+    assert!(bomb.len() < 80 * 1024, "bomb is {} bytes", bomb.len());
+    bomb
+}
+
+fn assert_names_byte_budget(message: &str) {
+    assert!(
+        message.contains("YAML byte budget exceeded") && message.contains("3 bytes per input byte"),
+        "{message}"
+    );
+}
+
+#[test]
+fn scalar_alias_bomb_is_refused_by_validate_run_and_generate() {
+    let dir = TempDir::new("scalar-alias-bomb");
+    let arazzo = dir.file("bomb.arazzo.yaml", &scalar_alias_bomb(BOMB_ARAZZO));
+
+    let body = assert_validate_failure(&arazzo, &[], "VALIDATE_SPEC_PARSE_YAML");
+    assert_eq!(body["errors"][0]["source"], "parseYaml", "{body}");
+    assert_names_byte_budget(body["errors"][0]["message"].as_str().unwrap_or_default());
+
+    let output = run(&["--json", "run", &arazzo, "wf", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_names_byte_budget(&assert_error_object(&output, "RUN_SPEC_PARSE_YAML"));
+
+    let spec = dir.file("runner.arazzo.yaml", BOMB_ARAZZO);
+    let openapi = dir.file("api.yaml", &scalar_alias_bomb(BOMB_OPENAPI));
+
+    let output = run(&["--json", "run", &spec, "wf", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(1));
+    let body: Value = serde_json::from_str(&stdout(&output))
+        .unwrap_or_else(|err| panic!("stdout is not one JSON value ({err}): {}", stdout(&output)));
+    assert_eq!(body["kind"], "error", "{body}");
+    assert_eq!(body["code"], "RUNTIME_SOURCE_DESCRIPTION_PARSE", "{body}");
+    assert_names_byte_budget(body["error"].as_str().unwrap_or_default());
+
+    let generated = run(&["generate", "--spec", &openapi]);
+    assert_eq!(generated.status.code(), Some(1));
+    assert!(stdout(&generated).is_empty(), "{}", stdout(&generated));
+    let message = stderr(&generated);
+    assert!(message.starts_with("parsing OpenAPI spec: "), "{message}");
+    assert_names_byte_budget(&message);
 }

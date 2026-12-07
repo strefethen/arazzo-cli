@@ -161,7 +161,7 @@ fn file_read_error_keeps_the_supplied_path() -> std::io::Result<()> {
 }
 
 fn openapi_alias_bomb() -> String {
-    let leaves = vec!["x"; 1500].join(", ");
+    let leaves = vec!["0"; 1500].join(", ");
     let level = |alias: &str| vec![alias; 40].join(", ");
     format!(
         "{}x-bomb:\n  a: &a [{leaves}]\n  b: &b [{}]\n  c: &c [{}]\n  d: [{}]\n",
@@ -185,6 +185,28 @@ fn alias_bomb_is_rejected_by_bytes_and_file_parsers() -> std::io::Result<()> {
             panic!("alias bomb must be rejected");
         };
         assert!(message.contains("YAML node budget exceeded"), "{message}");
+    }
+    assert!(ensure_supported_openapi_version(bomb.as_bytes()).is_ok());
+    Ok(())
+}
+
+#[test]
+fn scalar_alias_bomb_is_rejected_by_bytes_and_file_parsers() -> std::io::Result<()> {
+    let bomb = format!(
+        "{}x-p: &p \"{}\"\nx-b: [{}]\n",
+        String::from_utf8_lossy(YAML),
+        "A".repeat(65_536),
+        vec!["*p"; 2000].join(",")
+    );
+    let file = TempSpec::new(bomb.as_bytes())?;
+    for result in [
+        parse_openapi_bytes(bomb.as_bytes()),
+        parse_openapi_file(file.path()),
+    ] {
+        let Err(message) = result else {
+            panic!("scalar alias bomb must be rejected");
+        };
+        assert!(message.contains("YAML byte budget exceeded"), "{message}");
     }
     assert!(ensure_supported_openapi_version(bomb.as_bytes()).is_ok());
     Ok(())
