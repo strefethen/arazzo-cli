@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-07
+
+Hardening: a small YAML file can no longer exhaust memory through aliases, `--export-run` redacts schema-declared secret inputs, and an MCP client can cancel a queued tool call.
+
+**Upgrade if** you run arazzo-cli on documents you did not write (CI
+validation, the MCP server), share `--export-run` files, or rely on
+workflow-level retry `failureActions`. A document that leans on heavy YAML
+alias reuse can now be refused; see the two YAML entries under Fixed.
+
+- **YAML alias limits** — alias expansion is bounded by text as well as node count (3 bytes of text per input byte plus 64 KiB, and 2 nodes per input byte, down from 16), in every command that reads YAML. A 71 KB file could previously allocate over 130 MB.
+- **`--export-run` redaction** — inputs declared `writeOnly: true` or `format: password` are redacted in the run export, as they already were in the trace and `--verbose`.
+- **MCP queued cancel** — `notifications/cancelled` for a `tools/call` that has not started removes it, so it never runs.
+- **Inherited retries** — a step with its own `onFailure` actions no longer loses the iteration budget for the workflow retries it inherits.
+- **MCP `validate_spec`** — now runs the `nonTextualResponseBody` check, and every error and warning carries `kind`.
+
 ### Added
 
 - **MCP `validate_spec` warns before a bytes body is read as text** — the
@@ -78,12 +93,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **YAML aliases can no longer copy long text without limit** — a document
   whose aliases repeat long strings, mapping keys or tags past 3 bytes of text
   per input byte plus 64 KiB is now refused with the same parse error as the
-  node budget, in every command that reads YAML. A small file could otherwise
+  node budget, in every command that reads YAML. The limit also covers a long
+  number-like scalar that a field reads as text. A small file could otherwise
   make the parser allocate gigabytes.
 - **Comments and padding no longer buy YAML alias expansion** — the node
   budget is now 2 nodes per input byte plus 1024 (was 16). A document that
   relied on padding or comments to admit heavy alias reuse is now refused with
   the same parse error.
+- **serde_json 1.0.157** — picks up the fixes for RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650, the second of which let deeply nested JSON from untrusted
+  input overflow the stack.
 
 ## [0.11.0] - 2026-11-29
 

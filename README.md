@@ -259,7 +259,7 @@ Abbreviated structure (not a complete replayable artifact; the tool version refl
 ```json
 {
   "schemaVersion": "trace.v2",
-  "tool": { "name": "arazzo", "version": "0.11.0" },
+  "tool": { "name": "arazzo", "version": "0.12.0" },
   "run": {
     "workflowId": "status-check",
     "status": "success",
