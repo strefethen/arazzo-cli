@@ -1015,23 +1015,16 @@ pub(super) fn merge_workflow_params(workflow_params: &[Parameter], step: &mut St
 /// floored at `step_count × 10` for backwards compatibility with goto-heavy
 /// workflows. The `u128` budget keeps one initial attempt plus `u64::MAX`
 /// retries representable.
-fn compute_max_iterations<'a>(
+pub(super) fn compute_max_iterations<'a>(
     steps: impl Iterator<Item = &'a Step>,
     workflow_actions: &[OnAction],
 ) -> u128 {
-    let workflow_retry = retry_budget_from_actions(workflow_actions);
     let mut step_count = 0u128;
     let mut total_budget = 0u128;
     for step in steps {
         step_count = step_count.saturating_add(1);
-        // Failure routing uses the step list when present, otherwise the
-        // workflow list. An exhausted retry can fall through to each later
-        // retry action, so their budgets add rather than take a maximum.
-        let retry_budget = if step.on_failure.is_empty() {
-            workflow_retry
-        } else {
-            retry_budget_from_actions(&step.on_failure)
-        };
+        let retry_budget =
+            retry_budget_from_actions(applicable_actions(&step.on_failure, workflow_actions));
         total_budget = total_budget.saturating_add(1u128.saturating_add(retry_budget));
     }
     // Goto multiplier ×2, floored at the legacy heuristic (step_count × 10).
@@ -1039,66 +1032,11 @@ fn compute_max_iterations<'a>(
     retry_aware.max(step_count.saturating_mul(10))
 }
 
-fn retry_budget_from_actions(actions: &[OnAction]) -> u128 {
+fn retry_budget_from_actions(actions: Vec<&OnAction>) -> u128 {
     actions
-        .iter()
+        .into_iter()
         .filter(|a| a.action_type() == ActionType::Retry)
         .fold(0u128, |budget, action| {
             budget.saturating_add(u128::from(effective_retry_limit(action.retry_limit)))
         })
-}
-
-#[cfg(test)]
-mod retry_iteration_tests {
-    use super::*;
-
-    #[test]
-    fn maximum_iterations_sums_effective_failure_retry_budgets_only() {
-        let steps = [Step {
-            on_failure: vec![
-                OnAction {
-                    type_: Some(ActionType::Retry),
-                    retry_limit: Some(10),
-                    ..OnAction::default()
-                },
-                OnAction {
-                    type_: Some(ActionType::Retry),
-                    retry_limit: Some(20),
-                    ..OnAction::default()
-                },
-                OnAction {
-                    type_: Some(ActionType::Retry),
-                    retry_limit: Some(30),
-                    ..OnAction::default()
-                },
-            ],
-            // Retry is not legal in a Success Action Object. The runtime's
-            // iteration protection must not give this model deviation budget.
-            on_success: vec![OnAction {
-                type_: Some(ActionType::Retry),
-                retry_limit: Some(99),
-                ..OnAction::default()
-            }],
-            ..Step::default()
-        }];
-
-        assert_eq!(compute_max_iterations(steps.iter(), &[]), 122);
-    }
-
-    #[test]
-    fn maximum_iterations_preserves_u64_max_retry_and_initial_attempt() {
-        let steps = [Step {
-            on_failure: vec![OnAction {
-                type_: Some(ActionType::Retry),
-                retry_limit: Some(u64::MAX),
-                ..OnAction::default()
-            }],
-            ..Step::default()
-        }];
-
-        assert_eq!(
-            compute_max_iterations(steps.iter(), &[]),
-            (u128::from(u64::MAX) + 1) * 2
-        );
-    }
 }

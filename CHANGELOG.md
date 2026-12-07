@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An inherited workflow retry is no longer cut short by a step's own failure
+  actions** — a step that declared any `onFailure` action of its own got an
+  iteration budget that ignored the workflow `failureActions` retries it still
+  inherits. A long inherited retry beside a local action, such as
+  `retryLimit: 30` next to a `goto`, stopped `run` with
+  `RUNTIME_ITERATION_LIMIT_EXCEEDED` and made `run --step` return early without
+  the step's outputs. The budget now counts every failure retry the step can
+  reach, once.
 - **MCP: cancelling a queued tool call stops it from running** — a
   `notifications/cancelled` naming a `tools/call` still waiting behind an
   active `run_workflow` used to be ignored, so the call ran later with its API

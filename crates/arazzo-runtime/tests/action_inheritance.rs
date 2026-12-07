@@ -1,8 +1,11 @@
 mod common;
 
+use arazzo_runtime::{Engine, RuntimeErrorKind};
 use common::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 async fn route(branch: &str, local: Value, inherited: Value, components: Value) -> Vec<String> {
     let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -154,4 +157,75 @@ async fn exhausted_local_and_inherited_retries_keep_separate_counters_then_clean
     )
     .await;
     assert_eq!(requests, ["/start", "/start", "/start", "/recovered"]);
+}
+
+fn inherited_retry_beside_local_goto(failures: usize) -> (TestServer, Engine, Arc<AtomicUsize>) {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = hits.clone();
+    let server = start_server(move |_, path, _, _| {
+        if path != "/flaky" {
+            return MockHttpResponse::json(404, "{}");
+        }
+        let attempt = counter.fetch_add(1, Ordering::SeqCst);
+        MockHttpResponse::json(if attempt < failures { 500 } else { 200 }, "{}")
+    });
+    let spec = json!({
+        "arazzo":"1.1.0", "info":{"title":"Inherited retry budget","version":"1"},
+        "sourceDescriptions":[{"name":"test","url":server.base_url,"type":"openapi"}],
+        "workflows":[{"workflowId":"main",
+            "failureActions":[{"name":"default-retry","type":"retry","retryLimit":30,"retryAfter":0}],
+            "outputs":{"status":"$steps.flaky.outputs.status"},
+            "steps":[{"stepId":"flaky","operationPath":"{$sourceDescriptions.test.url}#/paths/~1flaky/get",
+                "successCriteria":[{"condition":"$statusCode == 200"}],
+                "outputs":{"status":"$statusCode"},
+                "onFailure":[{"name":"escape","type":"goto","stepId":"flaky",
+                    "criteria":[{"condition":"$statusCode == 418"}]}]}]}]
+    });
+    let spec = arazzo_validate::parse_bytes(spec.to_string().as_bytes())
+        .unwrap_or_else(|e| panic!("parse: {e}"));
+    arazzo_validate::validate(&spec).unwrap_or_else(|e| panic!("validate: {e}"));
+    let engine = fixture_engine_builder(spec)
+        .build()
+        .unwrap_or_else(|e| panic!("build: {e}"));
+    (server, engine, hits)
+}
+
+#[tokio::test]
+async fn inherited_retry_beside_local_goto_runs_serial_workflow_to_success() {
+    let (_server, engine, hits) = inherited_retry_beside_local_goto(15);
+    let outputs = engine
+        .execute_collect("main", BTreeMap::new())
+        .await
+        .outputs
+        .unwrap_or_else(|e| panic!("run: {e}"));
+    assert_eq!(outputs.get("status"), Some(&json!(200)));
+    assert_eq!(hits.load(Ordering::SeqCst), 16);
+}
+
+#[tokio::test]
+async fn inherited_retry_beside_local_goto_runs_single_step_to_its_outputs() {
+    let (_server, engine, hits) = inherited_retry_beside_local_goto(15);
+    let outputs = engine
+        .execute_step("main", "flaky", BTreeMap::new(), false)
+        .collect()
+        .await
+        .outputs
+        .unwrap_or_else(|e| panic!("step: {e}"));
+    assert_eq!(outputs.get("status"), Some(&json!(200)));
+    assert_eq!(hits.load(Ordering::SeqCst), 16);
+}
+
+#[tokio::test]
+async fn inherited_retry_beside_local_goto_exhausts_its_own_retry_limit() {
+    let (_server, engine, hits) = inherited_retry_beside_local_goto(usize::MAX);
+    let err = match engine
+        .execute_collect("main", BTreeMap::new())
+        .await
+        .outputs
+    {
+        Ok(outputs) => panic!("a server that never recovers must fail, got {outputs:?}"),
+        Err(err) => err,
+    };
+    assert_eq!(err.kind, RuntimeErrorKind::RetryLimitExceeded);
+    assert_eq!(hits.load(Ordering::SeqCst), 31);
 }

@@ -1,3 +1,4 @@
+use super::engine_impl::compute_max_iterations;
 use super::xpath::extract_xpath;
 use super::*;
 use arazzo_spec::{CriterionExpressionType, CriterionType};
@@ -757,4 +758,134 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn maximum_iterations_sums_effective_failure_retry_budgets_only() {
+    let steps = [Step {
+        on_failure: vec![
+            OnAction {
+                type_: Some(ActionType::Retry),
+                retry_limit: Some(10),
+                ..OnAction::default()
+            },
+            OnAction {
+                type_: Some(ActionType::Retry),
+                retry_limit: Some(20),
+                ..OnAction::default()
+            },
+            OnAction {
+                type_: Some(ActionType::Retry),
+                retry_limit: Some(30),
+                ..OnAction::default()
+            },
+        ],
+        on_success: vec![OnAction {
+            type_: Some(ActionType::Retry),
+            retry_limit: Some(99),
+            ..OnAction::default()
+        }],
+        ..Step::default()
+    }];
+
+    assert_eq!(compute_max_iterations(steps.iter(), &[]), 122);
+}
+
+#[test]
+fn maximum_iterations_preserves_u64_max_retry_and_initial_attempt() {
+    let steps = [Step {
+        on_failure: vec![OnAction {
+            type_: Some(ActionType::Retry),
+            retry_limit: Some(u64::MAX),
+            ..OnAction::default()
+        }],
+        ..Step::default()
+    }];
+
+    assert_eq!(
+        compute_max_iterations(steps.iter(), &[]),
+        (u128::from(u64::MAX) + 1) * 2
+    );
+}
+
+fn named_action(name: &str, type_: ActionType, retry_limit: Option<u64>) -> OnAction {
+    OnAction {
+        name: name.to_string(),
+        type_: Some(type_),
+        retry_limit,
+        ..OnAction::default()
+    }
+}
+
+fn step_failing_to(on_failure: Vec<OnAction>) -> Step {
+    Step {
+        on_failure,
+        ..Step::default()
+    }
+}
+
+fn local_goto_step() -> Step {
+    step_failing_to(vec![named_action("escape", ActionType::Goto, None)])
+}
+
+fn inherited_retry(retry_limit: u64) -> Vec<OnAction> {
+    vec![named_action(
+        "default-retry",
+        ActionType::Retry,
+        Some(retry_limit),
+    )]
+}
+
+#[test]
+fn maximum_iterations_counts_inherited_retry_beside_local_goto() {
+    let workflow = inherited_retry(30);
+
+    assert_eq!(
+        compute_max_iterations([local_goto_step()].iter(), &workflow),
+        62
+    );
+    assert_eq!(
+        compute_max_iterations([local_goto_step(), local_goto_step()].iter(), &workflow),
+        124
+    );
+}
+
+#[test]
+fn maximum_iterations_counts_step_override_of_inherited_retry_once() {
+    let steps = [step_failing_to(inherited_retry(20))];
+
+    assert_eq!(
+        compute_max_iterations(steps.iter(), &inherited_retry(30)),
+        42
+    );
+}
+
+#[test]
+fn maximum_iterations_adds_local_and_inherited_retries() {
+    let workflow = inherited_retry(30);
+    let local_retry = step_failing_to(vec![named_action(
+        "local-retry",
+        ActionType::Retry,
+        Some(10),
+    )]);
+
+    assert_eq!(compute_max_iterations([local_retry].iter(), &workflow), 82);
+    assert_eq!(
+        compute_max_iterations([Step::default()].iter(), &workflow),
+        62
+    );
+}
+
+#[test]
+fn maximum_iterations_keeps_floor_and_saturation_with_inherited_retry() {
+    let three_gotos = [local_goto_step(), local_goto_step(), local_goto_step()];
+
+    assert_eq!(
+        compute_max_iterations(three_gotos.iter(), &inherited_retry(1)),
+        30
+    );
+    assert_eq!(
+        compute_max_iterations([local_goto_step()].iter(), &inherited_retry(u64::MAX)),
+        (u128::from(u64::MAX) + 1) * 2
+    );
 }
