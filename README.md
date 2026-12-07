@@ -562,7 +562,7 @@ With the field, `$response.body` is the decoded CSV: the regex runs against the 
 - **Text, not bytes:** the decoded body is a string, so `run --output-file` cannot save it. Leave the field off to download a file as bytes.
 - **Traces and replay:** a trace records the body as text, and `replay` reads it back as text while the step still sets the field.
 
-Without the field, the failure reason names the fix: "response body is bytes (application/octet-stream), which is not a readable value; set `x-response-charset` on the step to read it as text". If the step has an `onFailure` retry, the unreadable body is retried like any other failure and the final `--json` error is `RUNTIME_RETRY_LIMIT_EXCEEDED`; the hint is then in the `--trace` file, as the first attempt's `error`.
+Without the field, the failure reason names the fix: "response body is bytes (application/octet-stream), which is not a readable value; set `x-response-charset` on the step to read it as text". If the step has an `onFailure` retry, the unreadable body is retried like any other failure and the final `--json` error is `RUNTIME_RETRY_LIMIT_EXCEEDED`, whose message ends with the last attempt's code and reason, hint included: `; last attempt: RUNTIME_VALUE_UNAVAILABLE: …`.
 
 `validate` reports:
 
