@@ -1,12 +1,16 @@
 use std::cell::Cell;
 use std::fmt;
+use std::marker::PhantomData;
 
 use serde::de::{
-    self, DeserializeSeed, Deserializer, EnumAccess, MapAccess, SeqAccess, VariantAccess, Visitor,
+    self, DeserializeOwned, DeserializeSeed, Deserializer, EnumAccess, MapAccess, SeqAccess,
+    VariantAccess, Visitor,
 };
 use serde_yaml_ng::mapping::Entry;
 use serde_yaml_ng::value::{Tag, TaggedValue};
 use serde_yaml_ng::{Mapping, Sequence, Value};
+
+mod metered;
 
 const YAML_NODES_PER_INPUT_BYTE: usize = 2;
 const YAML_NODE_ALLOWANCE: usize = 1024;
@@ -38,20 +42,29 @@ fn parse_yaml_value_within(
     node_budget: usize,
     byte_budget: usize,
 ) -> Result<Value, YamlAdmissionError> {
-    let meter = AdmissionMeter {
-        node_budget,
-        byte_budget,
-        input_bytes: data.len(),
-        nodes: Cell::new(0),
-        text_bytes: Cell::new(0),
-        exceeded: Cell::new(None),
-    };
+    let meter = AdmissionMeter::new(data.len(), node_budget, byte_budget);
     BudgetedValue(&meter)
         .deserialize(serde_yaml_ng::Deserializer::from_slice(data))
-        .map_err(|error| YamlAdmissionError {
-            error,
-            exceeded: meter.exceeded.get(),
-        })
+        .map_err(|error| meter.reject(error))
+}
+
+pub fn parse_yaml_typed<T: DeserializeOwned>(data: &[u8]) -> Result<T, YamlAdmissionError> {
+    parse_yaml_typed_within(
+        data,
+        yaml_node_budget(data.len()),
+        yaml_byte_budget(data.len()),
+    )
+}
+
+fn parse_yaml_typed_within<T: DeserializeOwned>(
+    data: &[u8],
+    node_budget: usize,
+    byte_budget: usize,
+) -> Result<T, YamlAdmissionError> {
+    let meter = AdmissionMeter::new(data.len(), node_budget, byte_budget);
+    metered::ValueSeed::new(PhantomData::<T>, &meter)
+        .deserialize(serde_yaml_ng::Deserializer::from_slice(data))
+        .map_err(|error| meter.reject(error))
 }
 
 #[derive(Debug)]
@@ -100,6 +113,24 @@ struct AdmissionMeter {
 }
 
 impl AdmissionMeter {
+    fn new(input_bytes: usize, node_budget: usize, byte_budget: usize) -> Self {
+        Self {
+            node_budget,
+            byte_budget,
+            input_bytes,
+            nodes: Cell::new(0),
+            text_bytes: Cell::new(0),
+            exceeded: Cell::new(None),
+        }
+    }
+
+    fn reject(&self, error: serde_yaml_ng::Error) -> YamlAdmissionError {
+        YamlAdmissionError {
+            error,
+            exceeded: self.exceeded.get(),
+        }
+    }
+
     fn spend_node<E: de::Error>(&self) -> Result<(), E> {
         let nodes = self.nodes.get().saturating_add(1);
         if nodes > self.node_budget {

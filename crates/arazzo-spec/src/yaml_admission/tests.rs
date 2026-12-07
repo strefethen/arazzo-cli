@@ -1,4 +1,7 @@
-use super::{parse_yaml_value, parse_yaml_value_within, yaml_byte_budget, yaml_node_budget};
+use super::{
+    parse_yaml_typed, parse_yaml_typed_within, parse_yaml_value, parse_yaml_value_within,
+    yaml_byte_budget, yaml_node_budget,
+};
 use serde_yaml_ng::Value;
 
 const ALIASED: &str = "a: &x [1, 2]\nb: *x\n";
@@ -335,6 +338,112 @@ fn unvalidated_spec_parse_rejects_the_alias_bomb() {
         error.to_string().contains("YAML node budget exceeded"),
         "{error}"
     );
+}
+
+const ARAZZO_HEADER: &str = "arazzo: 1.1.0\ninfo: {title: t, version: '1'}\nsourceDescriptions: [{name: api, url: ./api.yaml, type: openapi}]\n";
+
+fn number_text(len: usize) -> String {
+    format!("1.{}", "0".repeat(len - 2))
+}
+
+fn number_alias_document(number: &str, aliases: usize) -> String {
+    format!(
+        "{ARAZZO_HEADER}x-p: &p {number}\nworkflows:\n  - workflowId: wf\n    dependsOn: [{}]\n    steps:\n      - stepId: s\n        operationId: listPets\n",
+        vec!["*p"; aliases].join(", ")
+    )
+}
+
+fn number_alias_bomb() -> String {
+    let bomb = number_alias_document(&number_text(65_536), 2000);
+    assert!(bomb.len() < 80 * 1024, "bomb is {} bytes", bomb.len());
+    bomb
+}
+
+fn assert_message_names_byte_budget(message: &str, input_bytes: usize) {
+    let budget = yaml_byte_budget(input_bytes);
+    assert!(
+        message.contains("YAML byte budget exceeded")
+            && message.contains(&format!("more than {budget} bytes"))
+            && message.contains("3 bytes per input byte"),
+        "{message}"
+    );
+}
+
+#[test]
+fn number_alias_bomb_passes_admission_but_not_the_typed_pass() {
+    let bomb = number_alias_bomb();
+    assert!(parse_yaml_value(bomb.as_bytes()).is_ok());
+    let Err(error) = parse_yaml_typed::<crate::ArazzoSpec>(bomb.as_bytes()) else {
+        panic!("number alias bomb must be rejected by the typed pass");
+    };
+    assert!(error.is_budget_exceeded());
+    assert_message_names_byte_budget(&error.to_string(), bomb.len());
+}
+
+#[test]
+fn unvalidated_spec_parse_rejects_the_number_alias_bomb() {
+    let bomb = number_alias_bomb();
+    let Err(error) = crate::parse_unvalidated_bytes(bomb.as_bytes()) else {
+        panic!("number alias bomb must be rejected");
+    };
+    assert_message_names_byte_budget(&error.to_string(), bomb.len());
+}
+
+#[test]
+fn a_plain_number_in_a_string_field_keeps_its_text() {
+    let yaml = "arazzo: 1.1.0\ninfo: {title: t, version: 1.0}\nsourceDescriptions: [{name: api, url: ./api.yaml, type: openapi}]\nworkflows:\n  - workflowId: wf\n    description: 123\n    steps:\n      - stepId: s\n        operationId: listPets\n";
+    let spec = match crate::parse_unvalidated_bytes(yaml.as_bytes()) {
+        Ok(spec) => spec,
+        Err(error) => panic!("numeric text must parse: {error}"),
+    };
+    assert_eq!(spec.info.version, "1.0");
+    assert_eq!(spec.workflows[0].description, "123");
+    let plain = serde_yaml_ng::from_slice::<crate::ArazzoSpec>(yaml.as_bytes())
+        .map_err(|error| error.to_string());
+    assert_eq!(Ok(spec), plain);
+}
+
+#[test]
+fn modest_number_alias_reuse_is_admitted_by_the_typed_pass() {
+    let number = number_text(1024);
+    let yaml = number_alias_document(&number, 30);
+    let typed =
+        parse_yaml_typed::<crate::ArazzoSpec>(yaml.as_bytes()).map_err(|error| error.to_string());
+    let Ok(spec) = &typed else {
+        panic!("modest reuse must be admitted: {typed:?}");
+    };
+    assert_eq!(spec.workflows[0].depends_on, vec![number; 30]);
+    let plain = serde_yaml_ng::from_slice::<crate::ArazzoSpec>(yaml.as_bytes())
+        .map_err(|error| error.to_string());
+    assert_eq!(typed, plain);
+}
+
+#[test]
+fn typed_byte_counter_admits_up_to_the_budget_and_rejects_one_byte_over() {
+    let parse =
+        |byte_budget| parse_yaml_typed_within::<Vec<String>>(b"[&x 1.5, *x]", 1024, byte_budget);
+    let admitted = parse(6).map_err(|error| error.to_string());
+    assert_eq!(admitted, Ok(vec!["1.5".to_owned(), "1.5".to_owned()]));
+    let Err(over) = parse(5) else {
+        panic!("one byte over the budget must be rejected");
+    };
+    assert!(over.is_budget_exceeded());
+    assert!(
+        over.to_string().contains("YAML byte budget exceeded"),
+        "{over}"
+    );
+}
+
+#[test]
+fn typed_pass_spends_no_more_nodes_than_admission() {
+    let yaml = "arazzo: 1.1.0\ninfo: {title: t, version: '1'}\nsourceDescriptions: [{name: api, url: ./api.yaml, type: openapi}]\nworkflows:\n  - workflowId: a\n    summary: first\n    steps:\n      - &s\n        stepId: s\n        operationId: listPets\n        parameters: [{name: limit, in: query, value: 10}]\n        successCriteria: [{condition: $statusCode == 200}]\n  - workflowId: b\n    steps: [*s]\n";
+    let Ok(expanded) = plain(yaml) else {
+        panic!("fixture must parse");
+    };
+    let nodes = metered_nodes(&expanded);
+    let typed = parse_yaml_typed_within::<crate::ArazzoSpec>(yaml.as_bytes(), nodes, usize::MAX)
+        .map_err(|error| error.to_string());
+    assert!(typed.is_ok(), "{nodes} nodes: {typed:?}");
 }
 
 #[test]

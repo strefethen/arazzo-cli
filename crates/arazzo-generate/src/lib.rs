@@ -38,7 +38,8 @@ fn parse_openapi(bytes: &[u8]) -> Result<openapiv3::OpenAPI, OpenApiParseError> 
     let probe = arazzo_spec::parse_yaml_value(bytes)
         .map_err(|err| OpenApiParseError::InvalidDocument(err.into()))?;
     ensure_supported_openapi_value(&probe).map_err(OpenApiParseError::UnsupportedVersion)?;
-    serde_yaml_ng::from_slice(bytes).map_err(OpenApiParseError::InvalidDocument)
+    arazzo_spec::parse_yaml_typed(bytes)
+        .map_err(|err| OpenApiParseError::InvalidDocument(err.into()))
 }
 
 /// Rejects OpenAPI 3.1 and newer with an actionable message.

@@ -969,3 +969,58 @@ fn scalar_alias_bomb_is_refused_by_validate_run_and_generate() {
     assert!(message.starts_with("parsing OpenAPI spec: "), "{message}");
     assert_names_byte_budget(&message);
 }
+
+fn split_at_marker<'a>(document: &'a str, marker: &str) -> (&'a str, &'a str) {
+    document
+        .split_once(marker)
+        .unwrap_or_else(|| panic!("fixture must contain {marker:?}"))
+}
+
+fn number_text() -> String {
+    format!("1.{}", "0".repeat(65_534))
+}
+
+fn number_alias_arazzo(document: &str) -> String {
+    let (head, workflows) = split_at_marker(document, "workflows:");
+    let (workflow, steps) = split_at_marker(workflows, "    steps:");
+    let bomb = format!(
+        "{head}x-p: &p {}\nworkflows:{workflow}    dependsOn: [{}]\n    steps:{steps}",
+        number_text(),
+        vec!["*p"; 2000].join(", ")
+    );
+    assert!(bomb.len() < 80 * 1024, "bomb is {} bytes", bomb.len());
+    bomb
+}
+
+fn number_alias_openapi(document: &str) -> String {
+    let (head, servers) = split_at_marker(document, "servers:");
+    let bomb = format!(
+        "{head}x-p: &p {}\ntags: [{}]\nservers:{servers}",
+        number_text(),
+        vec!["{name: *p}"; 1000].join(", ")
+    );
+    assert!(bomb.len() < 80 * 1024, "bomb is {} bytes", bomb.len());
+    bomb
+}
+
+#[test]
+fn number_alias_bomb_is_refused_by_validate_run_and_generate() {
+    let dir = TempDir::new("number-alias-bomb");
+    let arazzo = dir.file("bomb.arazzo.yaml", &number_alias_arazzo(BOMB_ARAZZO));
+
+    let body = assert_validate_failure(&arazzo, &[], "VALIDATE_SPEC_PARSE_YAML");
+    assert_eq!(body["errors"][0]["source"], "parseYaml", "{body}");
+    assert_names_byte_budget(body["errors"][0]["message"].as_str().unwrap_or_default());
+
+    let output = run(&["--json", "run", &arazzo, "wf", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_names_byte_budget(&assert_error_object(&output, "RUN_SPEC_PARSE_YAML"));
+
+    let openapi = dir.file("api.yaml", &number_alias_openapi(BOMB_OPENAPI));
+    let generated = run(&["generate", "--spec", &openapi]);
+    assert_eq!(generated.status.code(), Some(1));
+    assert!(stdout(&generated).is_empty(), "{}", stdout(&generated));
+    let message = stderr(&generated);
+    assert!(message.starts_with("parsing OpenAPI spec: "), "{message}");
+    assert_names_byte_budget(&message);
+}

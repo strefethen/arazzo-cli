@@ -1,5 +1,5 @@
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arazzo_generate::{ensure_supported_openapi_version, parse_openapi_bytes, parse_openapi_file};
@@ -221,6 +221,81 @@ fn scalar_alias_bomb_is_rejected_by_bytes_and_file_parsers() -> std::io::Result<
     }
     assert!(ensure_supported_openapi_version(bomb.as_bytes()).is_ok());
     Ok(())
+}
+
+fn openapi_number_alias_bomb() -> String {
+    let yaml = String::from_utf8_lossy(YAML);
+    let Some((head, paths)) = yaml.split_once("paths:") else {
+        panic!("fixture must declare paths");
+    };
+    let bomb = format!(
+        "{head}x-p: &p 1.{}\ntags: [{}]\npaths:{paths}",
+        "0".repeat(65_534),
+        vec!["{name: *p}"; 1000].join(", ")
+    );
+    assert!(bomb.len() < 80 * 1024, "bomb is {} bytes", bomb.len());
+    bomb
+}
+
+#[test]
+fn number_alias_bomb_is_rejected_by_bytes_and_file_parsers() -> std::io::Result<()> {
+    let bomb = openapi_number_alias_bomb();
+    assert!(arazzo_spec::parse_yaml_value(bomb.as_bytes()).is_ok());
+    let file = TempSpec::new(bomb.as_bytes())?;
+    let budget = arazzo_spec::yaml_byte_budget(bomb.len());
+    for result in [
+        parse_openapi_bytes(bomb.as_bytes()),
+        parse_openapi_file(file.path()),
+    ] {
+        let Err(message) = result else {
+            panic!("number alias bomb must be rejected");
+        };
+        assert!(
+            message.contains("YAML byte budget exceeded")
+                && message.contains(&format!("more than {budget} bytes")),
+            "{message}"
+        );
+    }
+    assert!(ensure_supported_openapi_version(bomb.as_bytes()).is_ok());
+    Ok(())
+}
+
+fn collect_openapi_documents(dir: &Path, out: &mut Vec<PathBuf>) {
+    let entries =
+        std::fs::read_dir(dir).unwrap_or_else(|err| panic!("reading {}: {err}", dir.display()));
+    for entry in entries {
+        let path = entry
+            .unwrap_or_else(|err| panic!("reading {} entry: {err}", dir.display()))
+            .path();
+        if path.is_dir() {
+            collect_openapi_documents(&path, out);
+        } else if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.contains("openapi"))
+        {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_corpus_openapi_document_parses_through_the_typed_entry_point_as_from_slice() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut documents = Vec::new();
+    for dir in ["examples", "testdata"] {
+        collect_openapi_documents(&root.join(dir), &mut documents);
+    }
+    assert!(!documents.is_empty(), "no OpenAPI corpus documents found");
+    for path in documents {
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|err| panic!("reading {}: {err}", path.display()));
+        let typed = arazzo_spec::parse_yaml_typed::<openapiv3::OpenAPI>(&bytes)
+            .map_err(|err| err.to_string());
+        let plain =
+            serde_yaml_ng::from_slice::<openapiv3::OpenAPI>(&bytes).map_err(|err| err.to_string());
+        assert_eq!(typed, plain, "{}", path.display());
+    }
 }
 
 #[test]

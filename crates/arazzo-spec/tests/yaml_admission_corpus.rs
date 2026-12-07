@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use arazzo_spec::parse_yaml_value;
+use arazzo_spec::{parse_yaml_typed, parse_yaml_value, ArazzoSpec};
 use serde_yaml_ng::Value;
 
 fn collect_documents(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -52,14 +52,34 @@ fn metered_nodes(value: &Value) -> usize {
     }
 }
 
-#[test]
-fn every_example_and_testdata_document_is_admitted_exactly_as_parsed_before() {
+fn corpus_documents() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut documents = Vec::new();
     for dir in ["examples", "testdata"] {
         collect_documents(&root.join(dir), &mut documents);
     }
     assert!(documents.len() > 40, "corpus shrank: {}", documents.len());
+    documents
+}
+
+#[test]
+fn every_corpus_document_parses_through_the_typed_entry_point_as_from_slice() {
+    let mut parsed = 0;
+    for path in corpus_documents() {
+        let bytes =
+            fs::read(&path).unwrap_or_else(|err| panic!("reading {}: {err}", path.display()));
+        let typed = parse_yaml_typed::<ArazzoSpec>(&bytes).map_err(|err| err.to_string());
+        let plain = serde_yaml_ng::from_slice::<ArazzoSpec>(&bytes).map_err(|err| err.to_string());
+        assert_eq!(typed, plain, "{}", path.display());
+        parsed += usize::from(typed.is_ok());
+    }
+    eprintln!("documents parsed as ArazzoSpec through the typed entry point: {parsed}");
+    assert!(parsed >= 20, "only {parsed} corpus documents parsed");
+}
+
+#[test]
+fn every_example_and_testdata_document_is_admitted_exactly_as_parsed_before() {
+    let documents = corpus_documents();
     let mut densest = (0.0_f64, PathBuf::new());
     let mut densest_nodes = (0.0_f64, PathBuf::new());
     for path in documents {

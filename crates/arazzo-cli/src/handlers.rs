@@ -148,7 +148,8 @@ pub fn generate_workflow(
     crate::generate::ensure_supported_openapi_value(&probe)
         .map_err(|err| CliError::new("GENERATE_OPENAPI_UNSUPPORTED_VERSION", err))?;
 
-    let openapi: openapiv3::OpenAPI = serde_yaml_ng::from_slice(&bytes).map_err(parse_error)?;
+    let openapi: openapiv3::OpenAPI =
+        arazzo_spec::parse_yaml_typed(&bytes).map_err(|err| parse_error(err.into()))?;
 
     if scenario != "crud" {
         return Err(CliError::new(

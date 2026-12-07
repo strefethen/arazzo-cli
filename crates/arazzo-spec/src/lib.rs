@@ -32,7 +32,7 @@ pub use step_expression::{
 };
 pub use workflow_dependency::{classify_workflow_dependency, WorkflowDependency};
 pub use yaml_admission::{
-    parse_yaml_value, yaml_byte_budget, yaml_node_budget, YamlAdmissionError,
+    parse_yaml_typed, parse_yaml_value, yaml_byte_budget, yaml_node_budget, YamlAdmissionError,
 };
 
 /// Every field left over once an Arazzo object's known fields are matched,
@@ -1045,7 +1045,7 @@ pub fn parse_unvalidated_document(
     data: &[u8],
 ) -> Result<(serde_yaml_ng::Value, ArazzoSpec), serde_yaml_ng::Error> {
     let raw = parse_yaml_value(data)?;
-    let spec = serde_yaml_ng::from_slice::<ArazzoSpec>(data)?;
+    let spec = parse_yaml_typed::<ArazzoSpec>(data)?;
     Ok((raw, spec))
 }
 

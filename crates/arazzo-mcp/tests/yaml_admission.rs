@@ -71,11 +71,44 @@ fn text(result: &Value) -> &str {
     result["content"][0]["text"].as_str().unwrap()
 }
 
-fn assert_tools_refuse(bomb: fn(&str) -> String, rule: &str) {
+fn split_at_marker<'a>(document: &'a str, marker: &str) -> (&'a str, &'a str) {
+    document
+        .split_once(marker)
+        .unwrap_or_else(|| panic!("fixture must contain {marker:?}"))
+}
+
+fn number_text() -> String {
+    format!("1.{}", "0".repeat(65_534))
+}
+
+fn number_alias_arazzo(document: &str) -> String {
+    let (head, workflows) = split_at_marker(document, "workflows:");
+    let (workflow, steps) = split_at_marker(workflows, "    steps:");
+    let bomb = format!(
+        "{head}x-p: &p {}\nworkflows:{workflow}    dependsOn: [{}]\n    steps:{steps}",
+        number_text(),
+        vec!["*p"; 2000].join(", ")
+    );
+    assert!(bomb.len() < 80 * 1024, "bomb is {} bytes", bomb.len());
+    bomb
+}
+
+fn number_alias_openapi(document: &str) -> String {
+    let (head, servers) = split_at_marker(document, "servers:");
+    let bomb = format!(
+        "{head}x-p: &p {}\ntags: [{}]\nservers:{servers}",
+        number_text(),
+        vec!["{name: *p}"; 1000].join(", ")
+    );
+    assert!(bomb.len() < 80 * 1024, "bomb is {} bytes", bomb.len());
+    bomb
+}
+
+fn assert_tools_refuse(arazzo: &str, openapi: &str, rule: &str) {
     let fixture = Fixture::new();
     let state = fixture.state();
-    let arazzo = fixture.write("bomb.arazzo.yaml", &bomb(ARAZZO));
-    let openapi = fixture.write("api.yaml", &bomb(OPENAPI));
+    let arazzo = fixture.write("bomb.arazzo.yaml", arazzo);
+    let openapi = fixture.write("api.yaml", openapi);
 
     let validated = handlers::validate_spec(&state, &json!({"file_path": arazzo})).unwrap();
     assert_eq!(validated["isError"], false, "{validated}");
@@ -94,10 +127,27 @@ fn assert_tools_refuse(bomb: fn(&str) -> String, rule: &str) {
 
 #[test]
 fn alias_bombs_are_ordinary_tool_results_naming_the_node_budget() {
-    assert_tools_refuse(alias_bomb, "YAML node budget exceeded");
+    assert_tools_refuse(
+        &alias_bomb(ARAZZO),
+        &alias_bomb(OPENAPI),
+        "YAML node budget exceeded",
+    );
 }
 
 #[test]
 fn scalar_alias_bombs_are_ordinary_tool_results_naming_the_byte_budget() {
-    assert_tools_refuse(scalar_alias_bomb, "YAML byte budget exceeded");
+    assert_tools_refuse(
+        &scalar_alias_bomb(ARAZZO),
+        &scalar_alias_bomb(OPENAPI),
+        "YAML byte budget exceeded",
+    );
+}
+
+#[test]
+fn number_alias_bombs_are_ordinary_tool_results_naming_the_byte_budget() {
+    assert_tools_refuse(
+        &number_alias_arazzo(ARAZZO),
+        &number_alias_openapi(OPENAPI),
+        "YAML byte budget exceeded",
+    );
 }
