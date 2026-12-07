@@ -401,7 +401,7 @@
         <div class="max-w-6xl mx-auto px-6">
             <div class="text-center mb-16">
                 <h2 class="text-3xl md:text-5xl font-extrabold tracking-tight mb-4">New in v0.12.0</h2>
-                <p class="text-lg text-ink-2 max-w-2xl mx-auto">A hardening release. A small YAML file can no longer exhaust memory through aliases, run exports redact schema-declared secrets, and an MCP client can cancel a queued tool call.</p>
+                <p class="text-lg text-ink-2 max-w-2xl mx-auto">Run exports redact schema-declared secret inputs, YAML parsing limits alias expansion, and MCP clients can cancel queued calls and get more detailed validation results.</p>
             </div>
             <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
                 <div class="new-card card rounded-2xl p-6">
@@ -412,17 +412,17 @@
                 <div class="new-card card rounded-2xl p-6">
                     <i data-lucide="eye-off" class="w-6 h-6 mb-4" style="color:var(--i-teal)"></i>
                     <h3 class="text-lg font-bold mb-2">Export redaction</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">An input declared <code class="inline">writeOnly</code> or <code class="inline">format: password</code> is redacted in <code class="inline">--export-run</code> files, as it already was in traces and <code class="inline">--verbose</code>.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed">An input declared <code class="inline">writeOnly: true</code> or <code class="inline">format: password</code> is redacted in <code class="inline">--export-run</code> files, as it already was in traces and <code class="inline">--verbose</code>.</p>
                 </div>
                 <div class="new-card card rounded-2xl p-6">
                     <i data-lucide="circle-slash" class="w-6 h-6 mb-4" style="color:var(--i-indigo)"></i>
                     <h3 class="text-lg font-bold mb-2">Cancel queued MCP calls</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">A <code class="inline">notifications/cancelled</code> for a tool call that has not started removes it, so the workflow never runs and no response is written.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed">An MCP client can remove a tool call from the queue with <code class="inline">notifications/cancelled</code>, preventing it from running.</p>
                 </div>
                 <div class="new-card card rounded-2xl p-6">
                     <i data-lucide="repeat" class="w-6 h-6 mb-4" style="color:var(--i-amber)"></i>
-                    <h3 class="text-lg font-bold mb-2">Inherited retries</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">A step with its own <code class="inline">onFailure</code> actions keeps the iteration budget for the workflow-level retries it inherits.</p>
+                    <h3 class="text-lg font-bold mb-2">Retry diagnostics</h3>
+                    <p class="text-ink-2 text-sm leading-relaxed">Steps keep their inherited retry budget even with their own <code class="inline">onFailure</code> actions. If retries run out, the error includes the last attempt’s reason.</p>
                 </div>
             </div>
             <div class="grid md:grid-cols-2 gap-5 mb-8">
@@ -431,14 +431,15 @@
                         <i data-lucide="shield-check" class="w-5 h-5 flex-shrink-0" style="color:var(--i-teal)"></i>
                         <h3 class="font-bold">MCP server, explicit trust</h3>
                     </div>
-                    <p class="text-ink-2 text-sm leading-relaxed"><code class="inline">arazzo-cli serve</code> exposes loaded workflows to an MCP client, which can run them with your credentials and no per-call approval. File reads stay inside the configured roots, and request, result, body, document, and timeout limits are flags. Hosts a workflow contacts are not restricted; see SECURITY.md.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed"><code class="inline">arazzo-cli serve</code> exposes loaded workflows to an MCP client, which can run them with your credentials and no per-call approval. File reads stay inside the configured roots. Workflows can contact any host the process can reach. See the <a href="https://github.com/strefethen/arazzo-cli/blob/v0.12.0/SECURITY.md" class="text-link hover:underline">security policy</a>.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed mt-3">The MCP <code class="inline">validate_spec</code> tool now checks for text reads from operations that declare only binary success responses, including reads in inherited workflow actions. Each warning and error includes a <code class="inline">kind</code> field.</p>
                 </div>
                 <div class="new-card card rounded-2xl p-6">
                     <div class="flex items-center gap-2.5 mb-2">
                         <i data-lucide="triangle-alert" class="w-5 h-5 flex-shrink-0" style="color:rgb(var(--warn))"></i>
                         <h3 class="font-bold text-warn">Breaking changes</h3>
                     </div>
-                    <p class="text-ink-2 text-sm leading-relaxed">A document that leans on heavy YAML alias reuse can now be refused: aliases may expand to 3 bytes of text and 2 nodes per input byte, down from 16 nodes. The exhausted-retry error now ends with <code class="inline">; last attempt: &hellip;</code>, so scripts that compare the whole message need updating.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed">Documents with heavy YAML alias reuse can now be refused. The limits are 3 bytes of expanded text per input byte plus 64 KiB, and 2 nodes per input byte plus 1,024. Scripts that match the entire exhausted-retry message need to account for the appended failure reason.</p>
                 </div>
             </div>
             <p class="text-center text-sm">
@@ -447,6 +448,10 @@
                     <i data-lucide="external-link" class="w-4 h-4"></i>
                 </a>
             </p>
+            <div class="new-card card rounded-2xl p-6 mt-8">
+                <h3 class="font-bold mb-2">Unreleased fixes on main</h3>
+                <p class="text-ink-2 text-sm leading-relaxed">The MCP dispatcher now enforces <code class="inline">--max-pending-requests</code> while reading incoming messages between tool calls. OpenAPI documents nested deeper than 48 levels are refused by <code class="inline">generate</code> and the MCP <code class="inline">generate_workflow</code> and <code class="inline">describe_openapi</code> tools. See the <a href="https://github.com/strefethen/arazzo-cli/blob/main/CHANGELOG.md#unreleased" class="text-link hover:underline">unreleased changelog</a>.</p>
+            </div>
         </div>
     </section>
 
@@ -497,7 +502,21 @@
                         <i data-lucide="play-circle" class="w-6 h-6" style="color:var(--i-blue)"></i>
                     </div>
                     <h3 class="text-lg font-bold mb-2">Run Workflows</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">Execute HTTP steps, resolve expressions, evaluate success criteria, and route control flow. Preview with --dry-run or run one step with --step. Upload files with --input-file and save binary responses with --output-file.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed">Execute HTTP steps, resolve expressions, evaluate success criteria, and route control flow. Preview with <code class="inline">--dry-run</code> or run one step with <code class="inline">--step</code>.</p>
+                </div>
+                <div class="feature-card card rounded-2xl p-6">
+                    <div class="w-12 h-12 rounded-xl bg-accent-teal/10 flex items-center justify-center mb-4">
+                        <i data-lucide="paperclip" class="w-6 h-6" style="color:var(--i-teal)"></i>
+                    </div>
+                    <h3 class="text-lg font-bold mb-2">File Uploads and Downloads</h3>
+                    <p class="text-ink-2 text-sm leading-relaxed">Use <code class="inline">--input-file</code> to upload raw bytes or send a file as part of a multipart form. Pass a binary response to a later step or save it with <code class="inline">--output-file</code>.</p>
+                </div>
+                <div class="feature-card card rounded-2xl p-6">
+                    <div class="w-12 h-12 rounded-xl bg-accent-blue/10 flex items-center justify-center mb-4">
+                        <i data-lucide="file-text" class="w-6 h-6" style="color:var(--i-blue)"></i>
+                    </div>
+                    <h3 class="text-lg font-bold mb-2">Response Body Decoding</h3>
+                    <p class="text-ink-2 text-sm leading-relaxed">Response bodies follow their declared media type. Use arazzo-cli’s <a href="https://github.com/strefethen/arazzo-cli/blob/v0.12.0/README.md#x-response-charset" class="text-link hover:underline"><code class="inline">x-response-charset</code> extension</a> to read text served as bytes, such as CSV sent as <code class="inline">application/octet-stream</code>. In CI, <code class="inline">validate --strict</code> treats <code class="inline">nonTextualResponseBody</code> warnings as errors.</p>
                 </div>
                 <div class="feature-card card rounded-2xl p-6">
                     <div class="w-12 h-12 rounded-xl bg-accent-blue/10 flex items-center justify-center mb-4">
