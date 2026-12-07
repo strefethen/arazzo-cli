@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{self, BufReader, PipeReader, PipeWriter, Read, Write};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -389,6 +389,95 @@ fn input_closed_while_draining_ends_the_session_without_starting_queued_calls() 
     api.release.send(()).unwrap();
     assert_eq!(session.next_id(), 1);
     assert_eq!(api.next_steps(), 1);
+    assert!(session.close_and_collect(WAIT).is_empty());
+}
+
+#[test]
+fn a_drain_stops_reading_once_the_queue_is_full_and_starts_the_next_call() {
+    let api = StalledApi::start();
+    let mut session = Session::start(api.state_with_limits(queue_limited_to(2)));
+    session.send(&run(1));
+    api.await_slow_step();
+    session.send(&run(2));
+    session.send(&ping(10));
+    assert_eq!(session.next_id(), 10);
+    session.send(&run(3));
+    session.send(&list_workflows(4));
+    session.send(&ping(11));
+    session.await_input_consumed();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 1);
+    api.await_slow_step();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 2);
+    assert_eq!(session.next_id(), 11);
+    api.await_slow_step();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 3);
+    assert_eq!(session.next_id(), 4);
+    assert_eq!(api.next_steps(), 3);
+    assert!(session.close_and_collect(WAIT).is_empty());
+}
+
+#[test]
+fn a_tool_call_flood_while_no_call_is_active_still_starts_the_next_queued_call() {
+    let api = StalledApi::start();
+    let mut session = Session::start(api.state_with_limits(queue_limited_to(2)));
+    session.send(&run(1));
+    api.await_slow_step();
+    session.send(&run(2));
+    session.send(&ping(10));
+    assert_eq!(session.next_id(), 10);
+    let mut flood_input = session.input.as_ref().unwrap().try_clone().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flood_stop = Arc::clone(&stop);
+    let (counted, flood_count) = mpsc::channel();
+    thread::spawn(move || {
+        let mut sent = 0u64;
+        while !flood_stop.load(Ordering::SeqCst) {
+            let payload = list_workflows(1000 + sent).to_string();
+            let frame = format!("Content-Length: {}\r\n\r\n{payload}", payload.len());
+            flood_input.write_all(frame.as_bytes()).unwrap();
+            flood_input.flush().unwrap();
+            sent += 1;
+        }
+        let _ = counted.send(sent);
+    });
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 1);
+    api.await_slow_step();
+    stop.store(true, Ordering::SeqCst);
+    api.release.send(()).unwrap();
+    let flooded = flood_count.recv_timeout(WAIT).unwrap();
+    session.send(&list_workflows(9999));
+    assert_eq!(session.next_id(), 2);
+    for offset in 0..flooded {
+        assert_eq!(session.next_id(), 1000 + offset);
+    }
+    assert_eq!(session.next_id(), 9999);
+    assert_eq!(api.next_steps(), 2);
+    assert!(session.close_and_collect(WAIT).is_empty());
+}
+
+#[test]
+fn queued_calls_within_the_limit_are_all_served_in_order() {
+    let api = StalledApi::start();
+    let mut session = Session::start(api.state_with_limits(queue_limited_to(4)));
+    session.send(&run(1));
+    api.await_slow_step();
+    session.send(&list_workflows(2));
+    session.send(&run(3));
+    session.send(&list_workflows(4));
+    session.send(&ping(10));
+    assert_eq!(session.next_id(), 10);
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 1);
+    assert_eq!(session.next_id(), 2);
+    api.await_slow_step();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 3);
+    assert_eq!(session.next_id(), 4);
+    assert_eq!(api.next_steps(), 2);
     assert!(session.close_and_collect(WAIT).is_empty());
 }
 

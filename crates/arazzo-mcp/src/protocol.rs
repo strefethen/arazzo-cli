@@ -66,6 +66,65 @@ fn cancelled_request_id(req: &JsonRpcRequest) -> Option<&Value> {
     req.params.as_ref()?.get("requestId")
 }
 
+struct PendingCalls {
+    queue: VecDeque<JsonRpcRequest>,
+    limit: usize,
+    taken: usize,
+}
+
+impl PendingCalls {
+    fn new(limit: usize) -> Self {
+        Self {
+            queue: VecDeque::new(),
+            limit,
+            taken: 0,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    fn push(&mut self, request: JsonRpcRequest) {
+        if self.queue.is_empty() {
+            self.taken = 0;
+        }
+        self.queue.push_back(request);
+    }
+
+    fn remove(&mut self, target: &Value) -> bool {
+        let position = self
+            .queue
+            .iter()
+            .position(|waiting| waiting.id.as_ref() == Some(target));
+        position
+            .and_then(|position| self.queue.remove(position))
+            .is_some()
+    }
+
+    fn has_room(&self, call_active: bool) -> bool {
+        let waiting = if call_active {
+            self.queue.len()
+        } else {
+            self.queue.len().saturating_sub(1)
+        };
+        waiting < self.limit
+    }
+
+    fn may_take_before_start(&self) -> bool {
+        self.taken < self.limit && self.has_room(false)
+    }
+
+    fn note_taken(&mut self) {
+        self.taken += 1;
+    }
+
+    fn start_next(&mut self) -> Option<JsonRpcRequest> {
+        self.taken = 0;
+        self.queue.pop_front()
+    }
+}
+
 enum Wake {
     Finished(Result<Value, JoinError>),
     Message(ReaderMsg),
@@ -163,24 +222,37 @@ where
 
     let mut initialized = false;
     let mut active: Option<ActiveCall> = None;
-    let mut queued: VecDeque<JsonRpcRequest> = VecDeque::new();
+    let mut pending = PendingCalls::new(limits.max_pending_requests);
 
     loop {
         let message = match active.take() {
-            None if queued.is_empty() => runtime.block_on(rx.recv()).unwrap_or(ReaderMsg::Eof),
-            None => match rx.try_recv() {
-                Ok(message) => message,
-                Err(TryRecvError::Disconnected) => ReaderMsg::Eof,
-                Err(TryRecvError::Empty) => {
-                    if let Some(request) = queued.pop_front() {
-                        let dispatched = dispatch(&request, state, &runtime, &mut initialized);
-                        active = deliver(dispatched, writer)?;
+            None if pending.is_empty() => runtime.block_on(rx.recv()).unwrap_or(ReaderMsg::Eof),
+            None => {
+                let taken = if pending.may_take_before_start() {
+                    match rx.try_recv() {
+                        Ok(message) => {
+                            pending.note_taken();
+                            Some(message)
+                        }
+                        Err(TryRecvError::Disconnected) => Some(ReaderMsg::Eof),
+                        Err(TryRecvError::Empty) => None,
                     }
-                    continue;
+                } else {
+                    None
+                };
+                match taken {
+                    Some(message) => message,
+                    None => {
+                        if let Some(request) = pending.start_next() {
+                            let dispatched = dispatch(&request, state, &runtime, &mut initialized);
+                            active = deliver(dispatched, writer)?;
+                        }
+                        continue;
+                    }
                 }
-            },
+            }
             Some(mut call) => {
-                let wake = if queued.len() < limits.max_pending_requests {
+                let wake = if pending.has_room(true) {
                     runtime.block_on(next_wake(&mut call, &mut rx))
                 } else {
                     Wake::Finished(runtime.block_on(&mut call.task))
@@ -220,20 +292,16 @@ where
                 call.cancel(&runtime);
                 continue;
             }
-            if let Some(position) = queued
-                .iter()
-                .position(|waiting| waiting.id.as_ref() == Some(target))
-            {
-                let _cancelled = queued.remove(position);
+            if pending.remove(target) {
                 continue;
             }
         }
 
         if req.id.is_some()
             && req.method == "tools/call"
-            && (active.is_some() || !queued.is_empty())
+            && (active.is_some() || !pending.is_empty())
         {
-            queued.push_back(req);
+            pending.push(req);
             continue;
         }
 
@@ -368,5 +436,49 @@ mod tests {
         let output_str = String::from_utf8(output).unwrap_or_default();
         assert!(output_str.contains("arazzo-mcp"));
         assert!(output_str.contains("protocolVersion"));
+    }
+
+    fn tool_call(id: u64) -> JsonRpcRequest {
+        JsonRpcRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(json!(id)),
+            method: "tools/call".into(),
+            params: None,
+        }
+    }
+
+    #[test]
+    fn pending_calls_count_the_call_about_to_start_as_active() {
+        let mut pending = PendingCalls::new(2);
+        pending.push(tool_call(1));
+        assert!(pending.has_room(true));
+        assert!(pending.has_room(false));
+        pending.push(tool_call(2));
+        assert!(!pending.has_room(true));
+        assert!(pending.has_room(false));
+        pending.push(tool_call(3));
+        assert!(!pending.has_room(false));
+        assert!(!pending.may_take_before_start());
+    }
+
+    #[test]
+    fn pending_calls_take_budget_resets_on_start_and_on_refill() {
+        let mut pending = PendingCalls::new(2);
+        pending.push(tool_call(1));
+        pending.note_taken();
+        pending.note_taken();
+        assert!(!pending.may_take_before_start());
+        assert!(pending.has_room(false));
+        assert_eq!(
+            pending.start_next().and_then(|request| request.id),
+            Some(json!(1))
+        );
+        pending.push(tool_call(2));
+        pending.note_taken();
+        pending.note_taken();
+        assert!(pending.remove(&json!(2)));
+        assert!(pending.is_empty());
+        pending.push(tool_call(3));
+        assert!(pending.may_take_before_start());
     }
 }

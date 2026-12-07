@@ -51,8 +51,13 @@ reading more input, so a `ping`, a cancellation notice or a closed input is not
 seen until then.
 `notifications/cancelled` naming the active run's request id cancels it, and
 no response is written for that id. A notice naming a queued `tools/call`
-removes it before it starts, also with no response, and the server handles
-every message it has already received before it starts the next queued call.
+removes it before it starts, also with no response. Before it starts the next
+queued call, the server handles the messages already buffered for it: at most
+`--max-pending-requests` of them, and it stops sooner once that many further
+`tools/call` requests are waiting. A message the server has not taken yet,
+including a cancellation notice, can arrive after that call has started. It is
+then handled like any message received during an active run, so a notice naming
+the call that just started cancels it.
 Closing the input, or a rejected frame that ends the session, cancels the
 active run before the server returns, and the run gets no response; queued
 calls that have not started are dropped without a response.

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **MCP: a client flooding tool calls can no longer grow the queue past `--max-pending-requests` or stop the next queued call from starting** — before it started a queued `tools/call`, the server read every message already waiting, with no limit, so a client that kept sending calls could queue them past the limit and keep the queued call from ever starting. The server now reads at most `--max-pending-requests` messages before starting it, and stops sooner when the queue is full.
+
 ## [0.12.0] - 2026-12-07
 
 Hardening: a small YAML file can no longer exhaust memory through aliases, `--export-run` redacts schema-declared secret inputs, and an MCP client can cancel a queued tool call.
