@@ -138,18 +138,15 @@ pub fn generate_workflow(
         )
     })?;
 
-    let parse_error = |err: serde_yaml_ng::Error| {
-        CliError::new(
+    let openapi = crate::generate::parse_openapi(&bytes).map_err(|err| match err {
+        crate::generate::OpenApiParseError::UnsupportedVersion(message) => {
+            CliError::new("GENERATE_OPENAPI_UNSUPPORTED_VERSION", message)
+        }
+        err => CliError::new(
             "GENERATE_OPENAPI_PARSE",
             format!("parsing OpenAPI spec: {err}"),
-        )
-    };
-    let probe = arazzo_spec::parse_yaml_value(&bytes).map_err(|err| parse_error(err.into()))?;
-    crate::generate::ensure_supported_openapi_value(&probe)
-        .map_err(|err| CliError::new("GENERATE_OPENAPI_UNSUPPORTED_VERSION", err))?;
-
-    let openapi: openapiv3::OpenAPI =
-        arazzo_spec::parse_yaml_typed(&bytes).map_err(|err| parse_error(err.into()))?;
+        ),
+    })?;
 
     if scenario != "crud" {
         return Err(CliError::new(

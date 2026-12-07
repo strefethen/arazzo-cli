@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **MCP: a client flooding tool calls can no longer grow the queue past `--max-pending-requests` or stop the next queued call from starting** — before it started a queued `tools/call`, the server read every message already waiting, with no limit, so a client that kept sending calls could queue them past the limit and keep the queued call from ever starting. The server now reads at most `--max-pending-requests` messages before starting it, and stops sooner when the queue is full.
+- **`generate` refuses an OpenAPI document nested more than 48 levels deep** — the CLI and the MCP `generate_workflow` and `describe_openapi` tools used to accept one, and parsing it could take several times the memory of a flat document of the same size. The deepest public API description measured is 21 levels.
 
 ## [0.12.0] - 2026-12-07
 

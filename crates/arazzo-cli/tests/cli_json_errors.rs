@@ -885,6 +885,30 @@ fn generate_refuses_an_admission_failure_before_the_typed_parse() {
     assert!(!message.contains("missing field"), "{message}");
 }
 
+fn openapi_with_schema_chain(wrappers: usize) -> String {
+    let mut schema = String::from(r#"{"type":"string"}"#);
+    for _ in 0..wrappers {
+        schema = format!(r#"{{"type":"array","items":{schema}}}"#);
+    }
+    format!(
+        r#"{{"openapi":"3.0.3","info":{{"title":"Deep","version":"1"}},"paths":{{}},"components":{{"schemas":{{"Deep":{schema}}}}}}}"#
+    )
+}
+
+#[test]
+fn generate_refuses_an_openapi_document_nested_past_the_depth_limit() {
+    let dir = TempDir::new("deep-openapi");
+    let openapi = dir.file("api.json", &openapi_with_schema_chain(45));
+
+    let generated = run(&["generate", "--spec", &openapi]);
+    assert_eq!(generated.status.code(), Some(1));
+    assert!(stdout(&generated).is_empty(), "{}", stdout(&generated));
+    assert_eq!(
+        stderr(&generated).trim(),
+        "parsing OpenAPI spec: document nesting depth 49 exceeds the limit of 48"
+    );
+}
+
 #[test]
 fn arazzo_alias_bomb_is_a_spec_parse_yaml_error_for_validate_and_run() {
     let dir = TempDir::new("alias-bomb-arazzo");

@@ -125,6 +125,31 @@ fn assert_tools_refuse(arazzo: &str, openapi: &str, rule: &str) {
     }
 }
 
+fn openapi_with_schema_chain(wrappers: usize) -> String {
+    let mut schema = String::from(r#"{"type":"string"}"#);
+    for _ in 0..wrappers {
+        schema = format!(r#"{{"type":"array","items":{schema}}}"#);
+    }
+    format!(
+        r#"{{"openapi":"3.0.3","info":{{"title":"Deep","version":"1"}},"paths":{{}},"components":{{"schemas":{{"Deep":{schema}}}}}}}"#
+    )
+}
+
+#[test]
+fn deeply_nested_openapi_is_an_ordinary_tool_result_naming_the_depth_limit() {
+    let fixture = Fixture::new();
+    let state = fixture.state();
+    let openapi = fixture.write("deep.openapi.json", &openapi_with_schema_chain(45));
+    for tool in [handlers::describe_openapi, handlers::generate_workflow] {
+        let result = tool(&state, &json!({"file_path": openapi})).unwrap();
+        assert_eq!(result["isError"], true, "{result}");
+        assert!(
+            text(&result).contains("document nesting depth 49 exceeds the limit of 48"),
+            "{result}"
+        );
+    }
+}
+
 #[test]
 fn alias_bombs_are_ordinary_tool_results_naming_the_node_budget() {
     assert_tools_refuse(

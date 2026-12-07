@@ -2,7 +2,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use arazzo_generate::{ensure_supported_openapi_version, parse_openapi_bytes, parse_openapi_file};
+use arazzo_generate::{
+    ensure_supported_openapi_version, parse_openapi, parse_openapi_bytes, parse_openapi_file,
+    OpenApiParseError, MAX_OPENAPI_NESTING_DEPTH,
+};
 
 const YAML: &[u8] = b"openapi: 3.0.3\ninfo:\n  title: Byte parser\n  version: 1.0.0\npaths:\n  /pets:\n    get:\n      operationId: listPets\n      responses:\n        '200':\n          description: Pet list\n";
 const JSON: &[u8] = br#"{
@@ -295,6 +298,83 @@ fn every_corpus_openapi_document_parses_through_the_typed_entry_point_as_from_sl
         let plain =
             serde_yaml_ng::from_slice::<openapiv3::OpenAPI>(&bytes).map_err(|err| err.to_string());
         assert_eq!(typed, plain, "{}", path.display());
+    }
+}
+
+fn openapi_with_schema_chain(wrappers: usize) -> String {
+    let mut schema = String::from(r#"{"type":"string"}"#);
+    for _ in 0..wrappers {
+        schema = format!(r#"{{"type":"array","items":{schema}}}"#);
+    }
+    format!(
+        r#"{{"openapi":"3.0.3","info":{{"title":"Deep","version":"1"}},"paths":{{}},"components":{{"schemas":{{"Deep":{schema}}}}}}}"#
+    )
+}
+
+const DEPTH_49_MESSAGE: &str = "document nesting depth 49 exceeds the limit of 48";
+
+#[test]
+fn nesting_depth_over_the_limit_is_rejected_by_every_parse_entry() -> std::io::Result<()> {
+    assert_eq!(MAX_OPENAPI_NESTING_DEPTH, 48);
+    let document = openapi_with_schema_chain(45);
+    assert!(matches!(
+        parse_openapi(document.as_bytes()),
+        Err(OpenApiParseError::NestingTooDeep {
+            depth: 49,
+            limit: 48
+        })
+    ));
+    assert_eq!(
+        parse_openapi_bytes(document.as_bytes()).map(|_| ()),
+        Err(format!("parsing OpenAPI spec: {DEPTH_49_MESSAGE}"))
+    );
+    let file = TempSpec::new(document.as_bytes())?;
+    assert_eq!(
+        parse_openapi_file(file.path()).map(|_| ()),
+        Err(format!(
+            "parsing OpenAPI spec \"{}\": {DEPTH_49_MESSAGE}",
+            file.path()
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn nesting_depth_at_the_limit_parses() -> Result<(), String> {
+    parse_openapi_bytes(openapi_with_schema_chain(44).as_bytes())?;
+    Ok(())
+}
+
+#[test]
+fn nesting_depth_rejection_precedes_the_typed_parse() {
+    let document = format!(
+        r#"{{"paths":{{}},"x-deep":{}{}}}"#,
+        "[".repeat(48),
+        "]".repeat(48)
+    );
+    let Err(message) = parse_openapi_bytes(document.as_bytes()) else {
+        panic!("deep document without a version must be rejected");
+    };
+    assert!(
+        message.contains(DEPTH_49_MESSAGE) && !message.contains("missing field"),
+        "{message}"
+    );
+}
+
+#[test]
+fn every_corpus_openapi_document_stays_within_the_nesting_limit() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut documents = Vec::new();
+    for dir in ["examples", "testdata"] {
+        collect_openapi_documents(&root.join(dir), &mut documents);
+    }
+    assert!(!documents.is_empty(), "no OpenAPI corpus documents found");
+    for path in documents {
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|err| panic!("reading {}: {err}", path.display()));
+        if let Err(err @ OpenApiParseError::NestingTooDeep { .. }) = parse_openapi(&bytes) {
+            panic!("{}: {err}", path.display());
+        }
     }
 }
 

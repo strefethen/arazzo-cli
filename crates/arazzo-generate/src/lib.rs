@@ -12,9 +12,7 @@ pub fn parse_openapi_file(path: &str) -> Result<openapiv3::OpenAPI, String> {
         std::fs::read(path).map_err(|err| format!("reading OpenAPI spec \"{path}\": {err}"))?;
     parse_openapi(&bytes).map_err(|err| match err {
         OpenApiParseError::UnsupportedVersion(message) => message,
-        OpenApiParseError::InvalidDocument(err) => {
-            format!("parsing OpenAPI spec \"{path}\": {err}")
-        }
+        err => format!("parsing OpenAPI spec \"{path}\": {err}"),
     })
 }
 
@@ -25,21 +23,68 @@ pub fn parse_openapi_file(path: &str) -> Result<openapiv3::OpenAPI, String> {
 pub fn parse_openapi_bytes(bytes: &[u8]) -> Result<openapiv3::OpenAPI, String> {
     parse_openapi(bytes).map_err(|err| match err {
         OpenApiParseError::UnsupportedVersion(message) => message,
-        OpenApiParseError::InvalidDocument(err) => format!("parsing OpenAPI spec: {err}"),
+        err => format!("parsing OpenAPI spec: {err}"),
     })
 }
 
-enum OpenApiParseError {
+/// The deepest mapping/sequence nesting `parse_openapi` admits, counting the root as 1.
+///
+/// The typed `openapiv3` parse buffers each nested schema level again, so its
+/// memory grows with document size times nesting depth.
+pub const MAX_OPENAPI_NESTING_DEPTH: usize = 48;
+
+#[derive(Debug)]
+pub enum OpenApiParseError {
     UnsupportedVersion(String),
     InvalidDocument(serde_yaml_ng::Error),
+    NestingTooDeep { depth: usize, limit: usize },
 }
 
-fn parse_openapi(bytes: &[u8]) -> Result<openapiv3::OpenAPI, OpenApiParseError> {
+impl std::fmt::Display for OpenApiParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedVersion(message) => f.write_str(message),
+            Self::InvalidDocument(err) => write!(f, "{err}"),
+            Self::NestingTooDeep { depth, limit } => {
+                write!(
+                    f,
+                    "document nesting depth {depth} exceeds the limit of {limit}"
+                )
+            }
+        }
+    }
+}
+
+/// Parse an already-read OpenAPI spec, keeping the failure kind.
+///
+/// Refuses unsupported versions and documents nested deeper than
+/// [`MAX_OPENAPI_NESTING_DEPTH`] before the typed parse.
+pub fn parse_openapi(bytes: &[u8]) -> Result<openapiv3::OpenAPI, OpenApiParseError> {
     let probe = arazzo_spec::parse_yaml_value(bytes)
         .map_err(|err| OpenApiParseError::InvalidDocument(err.into()))?;
     ensure_supported_openapi_value(&probe).map_err(OpenApiParseError::UnsupportedVersion)?;
+    let depth = nesting_depth(&probe);
+    if depth > MAX_OPENAPI_NESTING_DEPTH {
+        return Err(OpenApiParseError::NestingTooDeep {
+            depth,
+            limit: MAX_OPENAPI_NESTING_DEPTH,
+        });
+    }
     arazzo_spec::parse_yaml_typed(bytes)
         .map_err(|err| OpenApiParseError::InvalidDocument(err.into()))
+}
+
+fn nesting_depth(value: &serde_yaml_ng::Value) -> usize {
+    match value {
+        serde_yaml_ng::Value::Mapping(mapping) => {
+            1 + mapping.values().map(nesting_depth).max().unwrap_or(0)
+        }
+        serde_yaml_ng::Value::Sequence(sequence) => {
+            1 + sequence.iter().map(nesting_depth).max().unwrap_or(0)
+        }
+        serde_yaml_ng::Value::Tagged(tagged) => nesting_depth(&tagged.value),
+        _ => 0,
+    }
 }
 
 /// Rejects OpenAPI 3.1 and newer with an actionable message.
@@ -74,6 +119,28 @@ pub fn ensure_supported_openapi_value(probe: &serde_yaml_ng::Value) -> Result<()
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod nesting_depth_tests {
+    use super::nesting_depth;
+
+    fn depth_of(yaml: &str) -> usize {
+        match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(yaml) {
+            Ok(value) => nesting_depth(&value),
+            Err(err) => panic!("fixture {yaml:?} is not YAML: {err}"),
+        }
+    }
+
+    #[test]
+    fn nesting_depth_counts_containers_from_the_root() {
+        assert_eq!(depth_of("1"), 0);
+        assert_eq!(depth_of("{}"), 1);
+        assert_eq!(depth_of("[]"), 1);
+        assert_eq!(depth_of("a: 1"), 1);
+        assert_eq!(depth_of("a: [{b: 1}]"), 3);
+        assert_eq!(depth_of("!t [1]"), 1);
+    }
 }
 
 #[cfg(test)]
