@@ -8,7 +8,7 @@ use serde_yaml_ng::mapping::Entry;
 use serde_yaml_ng::value::{Tag, TaggedValue};
 use serde_yaml_ng::{Mapping, Sequence, Value};
 
-const YAML_NODES_PER_INPUT_BYTE: usize = 16;
+const YAML_NODES_PER_INPUT_BYTE: usize = 2;
 const YAML_NODE_ALLOWANCE: usize = 1024;
 const YAML_TEXT_BYTES_PER_INPUT_BYTE: usize = 3;
 const YAML_TEXT_BYTE_ALLOWANCE: usize = 64 * 1024;

@@ -866,10 +866,23 @@ fn alias_bomb(document: &str) -> String {
 
 fn assert_names_node_budget(message: &str) {
     assert!(
-        message.contains("YAML node budget exceeded")
-            && message.contains("16 nodes per input byte"),
+        message.contains("YAML node budget exceeded") && message.contains("2 nodes per input byte"),
         "{message}"
     );
+}
+
+#[test]
+fn generate_refuses_an_admission_failure_before_the_typed_parse() {
+    let dir = TempDir::new("alias-bomb-untyped-openapi");
+    let openapi = dir.file("api.yaml", &alias_bomb("openapi: 3.0.3\n"));
+
+    let generated = run(&["generate", "--spec", &openapi]);
+    assert_eq!(generated.status.code(), Some(1));
+    assert!(stdout(&generated).is_empty(), "{}", stdout(&generated));
+    let message = stderr(&generated);
+    assert!(message.starts_with("parsing OpenAPI spec: "), "{message}");
+    assert_names_node_budget(&message);
+    assert!(!message.contains("missing field"), "{message}");
 }
 
 #[test]

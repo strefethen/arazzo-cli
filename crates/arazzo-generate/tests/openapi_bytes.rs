@@ -160,12 +160,11 @@ fn file_read_error_keeps_the_supplied_path() -> std::io::Result<()> {
     Ok(())
 }
 
-fn openapi_alias_bomb() -> String {
+fn openapi_alias_bomb(document: &str) -> String {
     let leaves = vec!["0"; 1500].join(", ");
     let level = |alias: &str| vec![alias; 40].join(", ");
     format!(
-        "{}x-bomb:\n  a: &a [{leaves}]\n  b: &b [{}]\n  c: &c [{}]\n  d: [{}]\n",
-        String::from_utf8_lossy(YAML),
+        "{document}x-bomb:\n  a: &a [{leaves}]\n  b: &b [{}]\n  c: &c [{}]\n  d: [{}]\n",
         level("*a"),
         level("*b"),
         level("*c"),
@@ -173,8 +172,20 @@ fn openapi_alias_bomb() -> String {
 }
 
 #[test]
+fn admission_rejection_precedes_the_typed_openapi_parse() {
+    let bomb = openapi_alias_bomb("openapi: 3.0.3\n");
+    let Err(message) = parse_openapi_bytes(bomb.as_bytes()) else {
+        panic!("alias bomb must be rejected");
+    };
+    assert!(
+        message.contains("YAML node budget exceeded") && !message.contains("missing field"),
+        "{message}"
+    );
+}
+
+#[test]
 fn alias_bomb_is_rejected_by_bytes_and_file_parsers() -> std::io::Result<()> {
-    let bomb = openapi_alias_bomb();
+    let bomb = openapi_alias_bomb(&String::from_utf8_lossy(YAML));
     assert!(bomb.len() < 8 * 1024, "bomb is {} bytes", bomb.len());
     let file = TempSpec::new(bomb.as_bytes())?;
     for result in [

@@ -126,22 +126,120 @@ fn budgeted(yaml: &str) -> Result<Value, String> {
     parse_yaml_value(yaml.as_bytes()).map_err(|error| error.to_string())
 }
 
-fn alias_bomb() -> String {
+fn node_bomb_block() -> String {
     let leaves = vec!["0"; 1500].join(", ");
     let level = |alias: &str| vec![alias; 40].join(", ");
     format!(
-        "arazzo: 1.1.0\nx-bomb:\n  a: &a [{leaves}]\n  b: &b [{}]\n  c: &c [{}]\n  d: [{}]\n",
+        "x-bomb:\n  a: &a [{leaves}]\n  b: &b [{}]\n  c: &c [{}]\n  d: [{}]\n",
         level("*a"),
         level("*b"),
         level("*c"),
     )
 }
 
+fn alias_bomb() -> String {
+    format!("arazzo: 1.1.0\n{}", node_bomb_block())
+}
+
+fn metered_nodes(value: &Value) -> usize {
+    1 + match value {
+        Value::Sequence(items) => items.iter().map(metered_nodes).sum(),
+        Value::Mapping(entries) => entries
+            .iter()
+            .map(|(key, value)| metered_nodes(key) + metered_nodes(value))
+            .sum(),
+        Value::Tagged(tagged) => metered_nodes(&tagged.value),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => 0,
+    }
+}
+
+fn dense_flow_mappings() -> String {
+    let keys: Vec<String> = ('a'..='z').chain('A'..='Z').map(String::from).collect();
+    let mapping = format!("{{{}}}", keys.join(","));
+    format!("[{}]", vec![mapping; 640].join(","))
+}
+
+fn comment_padded_alias_reuse() -> String {
+    let comment = format!("# {}\n", "x".repeat(61)).repeat(256);
+    format!(
+        "{comment}a: &a [{}]\nb: [{}]\n",
+        vec!["0"; 500].join(", "),
+        vec!["*a"; 200].join(", ")
+    )
+}
+
 #[test]
-fn budget_is_sixteen_nodes_per_byte_plus_allowance() {
+fn node_budget_is_the_ratio_per_byte_plus_allowance() {
     assert_eq!(yaml_node_budget(0), 1024);
-    assert_eq!(yaml_node_budget(100), 2624);
+    assert_eq!(yaml_node_budget(100), 100 * 2 + 1024);
     assert_eq!(yaml_node_budget(usize::MAX), usize::MAX);
+}
+
+#[test]
+fn dense_unaliased_flow_mappings_fit_the_node_budget() {
+    let dense = dense_flow_mappings();
+    assert!(dense.len() >= 64 * 1024, "dense is {} bytes", dense.len());
+    let Ok(expected) = plain(&dense) else {
+        panic!("dense fixture must parse");
+    };
+    let nodes = metered_nodes(&expected);
+    eprintln!(
+        "dense fixture: {nodes} nodes from {} bytes = {:.3} nodes per byte",
+        dense.len(),
+        nodes as f64 / dense.len() as f64
+    );
+    assert!(nodes * 2 <= dense.len() * 2, "{nodes} nodes");
+    assert_eq!(budgeted(&dense), Ok(expected));
+}
+
+#[test]
+fn comment_padding_no_longer_buys_alias_expansion() {
+    let yaml = comment_padded_alias_reuse();
+    assert!(yaml.len() >= 16 * 1024, "fixture is {} bytes", yaml.len());
+    let Ok(expanded) = plain(&yaml) else {
+        panic!("padded fixture must parse without a budget");
+    };
+    assert!(metered_nodes(&expanded) <= 16 * yaml.len() + 1024);
+    let Err(error) = parse_yaml_value(yaml.as_bytes()) else {
+        panic!("padding must not buy alias expansion");
+    };
+    assert!(error.is_budget_exceeded());
+    let message = error.to_string();
+    assert!(
+        message.contains("YAML node budget exceeded") && message.contains("2 nodes per input byte"),
+        "{message}"
+    );
+}
+
+#[test]
+fn admission_rejection_precedes_the_typed_pass() {
+    for (bomb, budget) in [
+        (node_bomb_block(), "YAML node budget exceeded"),
+        (scalar_alias_bomb(), "YAML byte budget exceeded"),
+    ] {
+        let yaml = format!("arazzo: 1.1.0\ninfo: 7\n{bomb}");
+        let Err(error) = crate::parse_unvalidated_bytes(yaml.as_bytes()) else {
+            panic!("bomb must be rejected");
+        };
+        let message = error.to_string();
+        assert!(
+            message.contains(budget) && !message.contains("invalid type"),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn typed_parse_errors_keep_their_path_and_location() {
+    let yaml = "arazzo: 1.1.0\ninfo: {title: t, version: '1'}\nsourceDescriptions: [{name: api, url: ./api.yaml, type: openapi}]\nworkflows: [{workflowId: wf, steps: 7}]\n";
+    let Err(error) = crate::parse_unvalidated_bytes(yaml.as_bytes()) else {
+        panic!("steps: 7 must fail the typed parse");
+    };
+    let message = error.to_string();
+    assert!(
+        message.contains("workflows[0].steps") && message.contains(" at line 4 column "),
+        "{message}"
+    );
 }
 
 #[test]
@@ -223,7 +321,7 @@ fn alias_bomb_is_rejected_naming_the_budget_and_amplification() {
         message.contains(&format!(
             "more than {budget} nodes from {} input bytes",
             bomb.len()
-        )) && message.contains("16 nodes per input byte"),
+        )) && message.contains("2 nodes per input byte"),
         "{message}"
     );
 }

@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per input byte plus 64 KiB is now refused with the same parse error as the
   node budget, in every command that reads YAML. A small file could otherwise
   make the parser allocate gigabytes.
+- **Comments and padding no longer buy YAML alias expansion** — the node
+  budget is now 2 nodes per input byte plus 1024 (was 16). A document that
+  relied on padding or comments to admit heavy alias reuse is now refused with
+  the same parse error.
 
 ## [0.11.0] - 2026-11-29
 

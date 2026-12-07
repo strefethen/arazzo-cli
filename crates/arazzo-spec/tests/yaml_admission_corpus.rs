@@ -38,6 +38,20 @@ fn text_bytes(value: &Value) -> usize {
     }
 }
 
+const NODES_PER_INPUT_BYTE: usize = 2;
+
+fn metered_nodes(value: &Value) -> usize {
+    1 + match value {
+        Value::Sequence(items) => items.iter().map(metered_nodes).sum(),
+        Value::Mapping(entries) => entries
+            .iter()
+            .map(|(key, value)| metered_nodes(key) + metered_nodes(value))
+            .sum(),
+        Value::Tagged(tagged) => metered_nodes(&tagged.value),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => 0,
+    }
+}
+
 #[test]
 fn every_example_and_testdata_document_is_admitted_exactly_as_parsed_before() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -47,6 +61,7 @@ fn every_example_and_testdata_document_is_admitted_exactly_as_parsed_before() {
     }
     assert!(documents.len() > 40, "corpus shrank: {}", documents.len());
     let mut densest = (0.0_f64, PathBuf::new());
+    let mut densest_nodes = (0.0_f64, PathBuf::new());
     for path in documents {
         let bytes =
             fs::read(&path).unwrap_or_else(|err| panic!("reading {}: {err}", path.display()));
@@ -63,7 +78,18 @@ fn every_example_and_testdata_document_is_admitted_exactly_as_parsed_before() {
             );
             let ratio = text as f64 / bytes.len().max(1) as f64;
             if ratio > densest.0 {
-                densest = (ratio, path);
+                densest = (ratio, path.clone());
+            }
+            let nodes = metered_nodes(&value);
+            assert!(
+                nodes * 2 <= bytes.len() * NODES_PER_INPUT_BYTE,
+                "{} spends {nodes} nodes from {} input bytes",
+                path.display(),
+                bytes.len()
+            );
+            let node_ratio = nodes as f64 / bytes.len().max(1) as f64;
+            if node_ratio > densest_nodes.0 {
+                densest_nodes = (node_ratio, path);
             }
         }
     }
@@ -71,5 +97,10 @@ fn every_example_and_testdata_document_is_admitted_exactly_as_parsed_before() {
         "densest text per input byte: {:.3} ({})",
         densest.0,
         densest.1.display()
+    );
+    eprintln!(
+        "densest nodes per input byte: {:.3} ({})",
+        densest_nodes.0,
+        densest_nodes.1.display()
     );
 }
