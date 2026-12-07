@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TryRecvError;
 use tokio::task::{JoinError, JoinHandle};
 
 use crate::framing;
@@ -56,16 +57,13 @@ impl ActiveCall {
         });
         jsonrpc_result(&self.id, content)
     }
+}
 
-    fn is_cancelled_by(&self, req: &JsonRpcRequest) -> bool {
-        req.id.is_none()
-            && req.method == "notifications/cancelled"
-            && req
-                .params
-                .as_ref()
-                .and_then(|params| params.get("requestId"))
-                == Some(&self.id)
+fn cancelled_request_id(req: &JsonRpcRequest) -> Option<&Value> {
+    if req.id.is_some() || req.method != "notifications/cancelled" {
+        return None;
     }
+    req.params.as_ref()?.get("requestId")
 }
 
 enum Wake {
@@ -85,6 +83,14 @@ enum Dispatched {
     Reply(Value),
     Silent,
     Started(ActiveCall),
+}
+
+fn deliver<W: Write>(dispatched: Dispatched, writer: &mut W) -> Result<Option<ActiveCall>, String> {
+    match dispatched {
+        Dispatched::Reply(response) => framing::write_frame(writer, &response).map(|()| None),
+        Dispatched::Silent => Ok(None),
+        Dispatched::Started(call) => Ok(Some(call)),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -161,9 +167,17 @@ where
 
     loop {
         let message = match active.take() {
-            None => match queued.pop_front() {
-                Some(request) => ReaderMsg::Request(request),
-                None => runtime.block_on(rx.recv()).unwrap_or(ReaderMsg::Eof),
+            None if queued.is_empty() => runtime.block_on(rx.recv()).unwrap_or(ReaderMsg::Eof),
+            None => match rx.try_recv() {
+                Ok(message) => message,
+                Err(TryRecvError::Disconnected) => ReaderMsg::Eof,
+                Err(TryRecvError::Empty) => {
+                    if let Some(request) = queued.pop_front() {
+                        let dispatched = dispatch(&request, state, &runtime, &mut initialized);
+                        active = deliver(dispatched, writer)?;
+                    }
+                    continue;
+                }
             },
             Some(mut call) => {
                 let wake = if queued.len() < limits.max_pending_requests {
@@ -201,22 +215,31 @@ where
             }
         };
 
-        if let Some(call) = active.take() {
-            if call.is_cancelled_by(&req) {
+        if let Some(target) = cancelled_request_id(&req) {
+            if let Some(call) = active.take_if(|call| call.id == *target) {
                 call.cancel(&runtime);
                 continue;
             }
-            active = Some(call);
-            if req.id.is_some() && req.method == "tools/call" {
-                queued.push_back(req);
+            if let Some(position) = queued
+                .iter()
+                .position(|waiting| waiting.id.as_ref() == Some(target))
+            {
+                let _cancelled = queued.remove(position);
                 continue;
             }
         }
 
-        match dispatch(&req, state, &runtime, &mut initialized) {
-            Dispatched::Reply(response) => framing::write_frame(writer, &response)?,
-            Dispatched::Silent => {}
-            Dispatched::Started(call) => active = Some(call),
+        if req.id.is_some()
+            && req.method == "tools/call"
+            && (active.is_some() || !queued.is_empty())
+        {
+            queued.push_back(req);
+            continue;
+        }
+
+        let dispatched = dispatch(&req, state, &runtime, &mut initialized);
+        if let Some(call) = deliver(dispatched, writer)? {
+            active = Some(call);
         }
     }
 

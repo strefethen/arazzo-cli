@@ -961,7 +961,7 @@ Restricted:
 - Tool result size and HTTP response body size
 - Document size
 - HTTP and execution timeout ceilings
-- Cancellation of in-flight runs when the client disconnects or cancels
+- Cancellation of in-flight and queued runs when the client disconnects or cancels
 - Credential redaction in failure text
 
 Not restricted:

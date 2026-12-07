@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **MCP: cancelling a queued tool call stops it from running** — a
+  `notifications/cancelled` naming a `tools/call` still waiting behind an
+  active `run_workflow` used to be ignored, so the call ran later with its API
+  side effects and wrote a response. It is now removed before it starts and
+  gets no response, the same as cancelling the active call. A cancel that
+  arrives right after another one is no longer missed by the next queued call.
 - **`--export-run` no longer writes schema-declared secret inputs in clear** —
   an input whose schema declares `writeOnly: true` or `format: password` is
   now redacted in the run export, as it already was in the trace and the

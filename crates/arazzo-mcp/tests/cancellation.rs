@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "Fixture setup and assertions")]
 
 use std::fs;
-use std::io::{self, BufReader, PipeWriter, Write};
+use std::io::{self, BufReader, PipeReader, PipeWriter, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use arazzo_mcp::protocol;
 use arazzo_mcp::state::ServerState;
+use arazzo_mcp::McpLimits;
 use serde_json::{json, Value};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -57,6 +58,10 @@ impl StalledApi {
     }
 
     fn state(&self) -> ServerState {
+        self.state_with_limits(McpLimits::default())
+    }
+
+    fn state_with_limits(&self, limits: McpLimits) -> ServerState {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!(
             "arazzo-mcp-cancellation-{}-{}",
@@ -72,7 +77,7 @@ impl StalledApi {
         fs::write(root.join("api.json"), openapi.to_string()).unwrap();
         let spec = root.join("stall.arazzo.yaml");
         fs::write(&spec, "arazzo: 1.1.0\ninfo: {title: Stall, version: '1'}\nsourceDescriptions: [{name: api, url: ./api.json, type: openapi}]\nworkflows: [{workflowId: stall, steps: [{stepId: slow, operationId: getSlow}, {stepId: next, operationId: getNext}]}]\n").unwrap();
-        ServerState::load(&[spec.to_string_lossy().into_owned()], None).unwrap()
+        ServerState::load_configured(&[spec.to_string_lossy().into_owned()], None, limits).unwrap()
     }
 }
 
@@ -97,8 +102,33 @@ impl Write for ResponseStream {
     }
 }
 
+struct ObservedInput {
+    inner: PipeReader,
+    delivered: usize,
+    idle: Sender<usize>,
+    dropped: Sender<()>,
+}
+
+impl Read for ObservedInput {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let _ = self.idle.send(self.delivered);
+        let count = self.inner.read(buffer)?;
+        self.delivered += count;
+        Ok(count)
+    }
+}
+
+impl Drop for ObservedInput {
+    fn drop(&mut self) {
+        let _ = self.dropped.send(());
+    }
+}
+
 struct Session {
     input: Option<PipeWriter>,
+    written: usize,
+    idle: Receiver<usize>,
+    reader_dropped: Receiver<()>,
     responses: Receiver<Value>,
     served: Receiver<Result<(), String>>,
 }
@@ -106,17 +136,32 @@ struct Session {
 impl Session {
     fn start(state: ServerState) -> Self {
         let (reader, input) = io::pipe().unwrap();
+        let (idle_sender, idle) = mpsc::channel();
+        let (dropped, reader_dropped) = mpsc::channel();
         let (sent, responses) = mpsc::channel();
         let (done, served) = mpsc::channel();
         thread::spawn(move || {
+            let observed = ObservedInput {
+                inner: reader,
+                delivered: 0,
+                idle: idle_sender,
+                dropped,
+            };
             let mut output = ResponseStream {
                 pending: Vec::new(),
                 sent,
             };
-            let _ = done.send(protocol::serve(BufReader::new(reader), &mut output, &state));
+            let _ = done.send(protocol::serve(
+                BufReader::new(observed),
+                &mut output,
+                &state,
+            ));
         });
         Self {
             input: Some(input),
+            written: 0,
+            idle,
+            reader_dropped,
             responses,
             served,
         }
@@ -124,9 +169,20 @@ impl Session {
 
     fn send(&mut self, message: &Value) {
         let payload = message.to_string();
+        let frame = format!("Content-Length: {}\r\n\r\n{payload}", payload.len());
         let input = self.input.as_mut().unwrap();
-        write!(input, "Content-Length: {}\r\n\r\n{payload}", payload.len()).unwrap();
+        input.write_all(frame.as_bytes()).unwrap();
         input.flush().unwrap();
+        self.written += frame.len();
+    }
+
+    fn await_input_consumed(&self) {
+        while self.idle.recv_timeout(WAIT).unwrap() != self.written {}
+    }
+
+    fn close_input_and_await_reader_exit(&mut self) {
+        self.input.take();
+        self.reader_dropped.recv_timeout(WAIT).unwrap();
     }
 
     fn next_id(&self) -> Value {
@@ -145,6 +201,11 @@ fn run(id: u64) -> Value {
         "params": {"name": "run_workflow", "arguments": {"workflow_id": "stall"}}})
 }
 
+fn list_workflows(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": {"name": "list_workflows", "arguments": {}}})
+}
+
 fn cancelled(id: u64) -> Value {
     json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
         "params": {"requestId": id, "reason": "user abort"}})
@@ -152,6 +213,13 @@ fn cancelled(id: u64) -> Value {
 
 fn ping(id: u64) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "method": "ping"})
+}
+
+fn queue_limited_to(max_pending_requests: usize) -> McpLimits {
+    McpLimits {
+        max_pending_requests,
+        ..McpLimits::default()
+    }
 }
 
 #[test]
@@ -213,6 +281,138 @@ fn a_second_tool_call_runs_after_the_active_one_in_order() {
     api.await_slow_step();
     api.release.send(()).unwrap();
     assert_eq!(session.next_id(), 2);
+    assert_eq!(api.next_steps(), 2);
+    assert!(session.close_and_collect(WAIT).is_empty());
+}
+
+#[test]
+fn cancelling_a_queued_run_removes_it_before_it_starts_and_writes_no_response() {
+    let api = StalledApi::start();
+    let mut session = Session::start(api.state());
+    session.send(&run(1));
+    api.await_slow_step();
+    session.send(&run(2));
+    session.send(&cancelled(2));
+    session.send(&ping(3));
+    assert_eq!(session.next_id(), 3);
+    api.release.send(()).unwrap();
+    let finished = session.responses.recv_timeout(WAIT).unwrap();
+    assert_eq!(finished["id"], 1);
+    assert_eq!(finished["result"]["isError"], false, "{finished}");
+    session.send(&run(4));
+    api.await_slow_step();
+    assert_eq!(api.next_steps(), 1);
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 4);
+    assert_eq!(api.next_steps(), 2);
+    assert!(session.close_and_collect(WAIT).is_empty());
+    assert!(api.arrivals.try_recv().is_err());
+}
+
+#[test]
+fn cancels_already_received_are_handled_before_the_next_queued_call_starts() {
+    let api = StalledApi::start();
+    let mut session = Session::start(api.state_with_limits(queue_limited_to(2)));
+    session.send(&run(1));
+    api.await_slow_step();
+    session.send(&run(2));
+    session.send(&ping(10));
+    assert_eq!(session.next_id(), 10);
+    session.send(&run(3));
+    session.send(&cancelled(1));
+    session.send(&cancelled(2));
+    session.await_input_consumed();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 1);
+    api.await_slow_step();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 3);
+    assert_eq!(api.next_steps(), 2);
+    assert!(session.close_and_collect(WAIT).is_empty());
+}
+
+#[test]
+fn a_received_cancel_keeps_a_queued_call_that_replies_at_dispatch_from_replying() {
+    let api = StalledApi::start();
+    let mut session = Session::start(api.state_with_limits(queue_limited_to(2)));
+    session.send(&run(1));
+    api.await_slow_step();
+    session.send(&list_workflows(2));
+    session.send(&ping(10));
+    assert_eq!(session.next_id(), 10);
+    session.send(&run(3));
+    session.send(&cancelled(1));
+    session.send(&cancelled(2));
+    session.await_input_consumed();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 1);
+    api.await_slow_step();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 3);
+    assert_eq!(api.next_steps(), 2);
+    assert!(session.close_and_collect(WAIT).is_empty());
+}
+
+#[test]
+fn a_tool_call_received_while_draining_waits_behind_the_queued_calls() {
+    let api = StalledApi::start();
+    let mut session = Session::start(api.state_with_limits(queue_limited_to(2)));
+    session.send(&run(1));
+    api.await_slow_step();
+    session.send(&run(2));
+    session.send(&ping(10));
+    assert_eq!(session.next_id(), 10);
+    session.send(&run(3));
+    session.send(&list_workflows(4));
+    session.await_input_consumed();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 1);
+    api.await_slow_step();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 2);
+    api.await_slow_step();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 3);
+    assert_eq!(session.next_id(), 4);
+    assert_eq!(api.next_steps(), 3);
+    assert!(session.close_and_collect(WAIT).is_empty());
+}
+
+#[test]
+fn input_closed_while_draining_ends_the_session_without_starting_queued_calls() {
+    let api = StalledApi::start();
+    let mut session = Session::start(api.state_with_limits(queue_limited_to(1)));
+    session.send(&run(1));
+    api.await_slow_step();
+    session.send(&list_workflows(2));
+    session.close_input_and_await_reader_exit();
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 1);
+    assert_eq!(api.next_steps(), 1);
+    assert!(session.close_and_collect(WAIT).is_empty());
+}
+
+#[test]
+fn a_cancel_naming_no_queued_id_leaves_the_queued_call_to_run() {
+    let api = StalledApi::start();
+    let mut session = Session::start(api.state());
+    session.send(&run(1));
+    api.await_slow_step();
+    session.send(&run(2));
+    session.send(&cancelled(99));
+    session.send(
+        &json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+        "params": {"requestId": "2"}}),
+    );
+    session.send(&ping(3));
+    assert_eq!(session.next_id(), 3);
+    api.release.send(()).unwrap();
+    assert_eq!(session.next_id(), 1);
+    api.await_slow_step();
+    api.release.send(()).unwrap();
+    let finished = session.responses.recv_timeout(WAIT).unwrap();
+    assert_eq!(finished["id"], 2);
+    assert_eq!(finished["result"]["isError"], false, "{finished}");
     assert_eq!(api.next_steps(), 2);
     assert!(session.close_and_collect(WAIT).is_empty());
 }

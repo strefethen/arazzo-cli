@@ -50,9 +50,12 @@ Once that queue is full, the server waits for the active run to finish before
 reading more input, so a `ping`, a cancellation notice or a closed input is not
 seen until then.
 `notifications/cancelled` naming the active run's request id cancels it, and
-no response is written for that id. Closing the input, or a rejected frame that
-ends the session, cancels the active run before the server returns, and the
-run gets no response.
+no response is written for that id. A notice naming a queued `tools/call`
+removes it before it starts, also with no response, and the server handles
+every message it has already received before it starts the next queued call.
+Closing the input, or a rejected frame that ends the session, cancels the
+active run before the server returns, and the run gets no response; queued
+calls that have not started are dropped without a response.
 
 Completed workflows stop their owned watchdog;
 deadline expiry and cancellation follow the synchronized runtime cancellation
