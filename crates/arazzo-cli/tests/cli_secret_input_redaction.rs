@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
-//! A secret passed as a workflow input never reaches a trace file or the
-//! `--verbose` `Inputs:` echo in clear (ac-b4a51). An input is secret when its
+//! A secret passed as a workflow input never reaches a trace file, the
+//! `--export-run` run export, or the `--verbose` `Inputs:` echo in clear
+//! (ac-b4a51, ac-7a196). An input is secret when its
 //! name matches the credential vocabulary regardless of `-`/`_`/space
 //! separators, or when its top-level `inputs` schema property declares
 //! `writeOnly: true` or `format: password`. Nested input schemas are not
@@ -414,4 +415,144 @@ fn verbose_inputs_echo_redacts_the_same_names_as_the_trace() {
         line.contains(&format!("\"password\": String({REDACTED:?})")),
         "nested password not redacted in echo: {line}"
     );
+}
+
+fn write_single_step_spec(fixture: &Fixture, input_properties: &str) {
+    let source_url = common::fixture_url("https://api.example.com/v1");
+    fs::write(
+        &fixture.spec_path,
+        format!(
+            "arazzo: 1.1.0\ninfo:\n  title: Export input redaction\n  version: 1.0.0\nsourceDescriptions:\n  - name: api\n    url: {source_url}\n    type: openapi\nworkflows:\n  - workflowId: wf\n    inputs:\n      type: object\n      properties:\n{input_properties}    steps:\n      - stepId: list\n        operationId: fixtureGetItems\n"
+        ),
+    )
+    .unwrap_or_else(|err| panic!("writing {}: {err}", fixture.spec_path.display()));
+}
+
+fn run_custom(fixture: &Fixture, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_arazzo-cli"))
+        .arg("run")
+        .arg(&fixture.spec_path)
+        .args(["wf", "--dry-run"])
+        .args(args)
+        .current_dir(&fixture.dir)
+        .output()
+        .unwrap_or_else(|err| panic!("running arazzo-cli: {err}"))
+}
+
+#[test]
+fn export_run_redacts_a_format_password_input_named_pin() {
+    let fixture = Fixture::new("export-pin");
+    write_single_step_spec(
+        &fixture,
+        "        pin:\n          type: string\n          format: password\n",
+    );
+    let output = run_custom(
+        &fixture,
+        &[
+            "--input",
+            "pin=4321",
+            "--trace",
+            "t.json",
+            "--export-run",
+            "e.json",
+        ],
+    );
+    assert_success(&output);
+    let export = read_json(&fixture.dir.join("e.json"));
+    let trace = read_json(&fixture.dir.join("t.json"));
+    assert_eq!(export["inputs"]["pin"], REDACTED, "{}", export["inputs"]);
+    assert_eq!(trace["inputs"]["pin"], REDACTED, "{}", trace["inputs"]);
+    assert!(!export["inputs"].to_string().contains("4321"));
+    assert!(!trace["inputs"].to_string().contains("4321"));
+}
+
+#[test]
+fn dry_run_export_redacts_the_same_inputs_as_the_trace() {
+    let fixture = Fixture::new("export-parity");
+    let trace_path = fixture.dir.join("trace.json");
+    let export_path = fixture.dir.join("export.json");
+    let output = fixture.run(&[
+        "--trace",
+        trace_path.to_str().unwrap_or_default(),
+        "--export-run",
+        export_path.to_str().unwrap_or_default(),
+    ]);
+    assert_success(&output);
+
+    let raw = fs::read_to_string(&export_path)
+        .unwrap_or_else(|err| panic!("reading {}: {err}", export_path.display()));
+    for secret in secret_values() {
+        assert!(!raw.contains(secret), "{secret} leaked into export: {raw}");
+    }
+
+    let export = read_json(&export_path);
+    let trace = read_json(&trace_path);
+    let exported = &export["inputs"];
+    for (name, _) in NAME_MATCHED.iter().chain(SCHEMA_DECLARED.iter()) {
+        assert_eq!(exported[*name], json!(REDACTED), "input {name}: {exported}");
+    }
+    let traced = trace["inputs"]
+        .as_object()
+        .unwrap_or_else(|| panic!("trace inputs not an object: {trace}"));
+    for (name, value) in traced {
+        assert_eq!(
+            exported[name] == json!(REDACTED),
+            value == &json!(REDACTED),
+            "input {name} disagrees between trace ({value}) and export ({})",
+            exported[name]
+        );
+    }
+    assert_eq!(exported[PLAIN.0], PLAIN.1);
+    assert_eq!(exported[GENERIC_KEY.0], GENERIC_KEY.1);
+    assert_eq!(exported["config"]["inner"], NESTED_VALUE);
+}
+
+#[test]
+fn export_run_redacts_schema_declared_input_files_with_and_without_type() {
+    let fixture = Fixture::new("export-input-file");
+    write_single_step_spec(
+        &fixture,
+        "        cert:\n          type: string\n          writeOnly: true\n        certBytes:\n          writeOnly: true\n        note:\n          type: string\n",
+    );
+    for (name, contents) in [
+        ("cert.pem", "SYNTHETIC-PEM-TEXT"),
+        ("cert.der", "SYNTHETIC-PEM-BYTES"),
+        ("note.txt", "visible-file-note"),
+    ] {
+        fs::write(fixture.dir.join(name), contents)
+            .unwrap_or_else(|err| panic!("writing {name}: {err}"));
+    }
+    let output = run_custom(
+        &fixture,
+        &[
+            "--input-file",
+            "cert=cert.pem",
+            "--input-file",
+            "certBytes=cert.der",
+            "--input-file",
+            "note=note.txt",
+            "--trace",
+            "t.json",
+            "--export-run",
+            "e.json",
+        ],
+    );
+    assert_success(&output);
+    let export = read_json(&fixture.dir.join("e.json"));
+    let inputs = &export["inputs"];
+    assert_eq!(inputs["cert"], REDACTED, "{inputs}");
+    assert_eq!(
+        inputs["certBytes"],
+        json!({"kind": "bytes", "redacted": true}),
+        "{inputs}"
+    );
+    assert_eq!(inputs["note"], "visible-file-note", "{inputs}");
+    for file in ["e.json", "t.json"] {
+        let path = fixture.dir.join(file);
+        let raw = fs::read_to_string(&path)
+            .unwrap_or_else(|err| panic!("reading {}: {err}", path.display()));
+        for secret in ["SYNTHETIC-PEM-TEXT", "SYNTHETIC-PEM-BYTES"] {
+            assert!(!raw.contains(secret), "{secret} leaked into {file}: {raw}");
+        }
+    }
 }

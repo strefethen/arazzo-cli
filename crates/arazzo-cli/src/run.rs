@@ -165,8 +165,8 @@ pub async fn run_workflow(ctx: RunContext) -> Result<(), CliError> {
         ));
     }
 
-    // One sensitive input-name set feeds both the `--verbose` echo and the
-    // trace file, so the two sinks cannot disagree about what is a secret.
+    // One sensitive input-name set feeds the `--verbose` echo, the trace file
+    // and the run export, so the three sinks cannot disagree about what is a secret.
     let sensitive_inputs = sensitive_input_names(input_schema, inputs.keys().map(String::as_str));
 
     if global.verbose {
@@ -372,6 +372,7 @@ pub async fn run_workflow(ctx: RunContext) -> Result<(), CliError> {
             },
             &inputs,
             &input_blob_descriptors,
+            &sensitive_inputs,
             &exec_result,
         );
         let written =

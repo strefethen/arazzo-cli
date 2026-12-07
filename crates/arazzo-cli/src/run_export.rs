@@ -1,6 +1,6 @@
 //! The persisted, versioned result of one `run` command.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -168,6 +168,7 @@ pub fn build(
     meta: RunMetadata<'_>,
     inputs: &BTreeMap<String, Value>,
     input_blobs: &BTreeMap<String, BytesDescriptor>,
+    sensitive_inputs: &BTreeSet<String>,
     result: &ExecutionResult,
 ) -> Result<RunExport, String> {
     let mut workflows = BTreeMap::new();
@@ -195,8 +196,13 @@ pub fn build(
         RunStatus::Success
     };
     let mut inputs = inputs.clone();
-    redact_values(&mut inputs);
+    redact_input_values(&mut inputs, sensitive_inputs);
     for (name, descriptor) in input_blobs {
+        let descriptor = if is_sensitive_input(name, sensitive_inputs) {
+            &BytesDescriptor::redacted()
+        } else {
+            descriptor
+        };
         let descriptor = serde_json::to_value(descriptor)
             .map_err(|err| format!("serializing bytes descriptor of input \"{name}\": {err}"))?;
         inputs.insert(name.clone(), descriptor);
@@ -327,6 +333,20 @@ fn insert_descriptors<'a>(
             descriptor
         };
         values.insert(name.clone(), descriptor.to_value());
+    }
+}
+
+fn is_sensitive_input(name: &str, sensitive: &BTreeSet<String>) -> bool {
+    sensitive.contains(name) || is_sensitive_key(name)
+}
+
+fn redact_input_values(values: &mut BTreeMap<String, Value>, sensitive: &BTreeSet<String>) {
+    for (key, value) in values {
+        if is_sensitive_input(key, sensitive) {
+            *value = Value::String(REDACTED.to_string());
+        } else {
+            redact_value(value);
+        }
     }
 }
 

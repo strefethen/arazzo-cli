@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`--export-run` no longer writes schema-declared secret inputs in clear** —
+  an input whose schema declares `writeOnly: true` or `format: password` is
+  now redacted in the run export, as it already was in the trace and the
+  `--verbose` output.
 - **An unusable `x-response-charset` no longer reads as absent at run time** —
   a step whose `x-response-charset` is a number, list, mapping, boolean or
   `null` used to run as if the field were missing when a library caller
