@@ -281,6 +281,23 @@ fn test_unreadable_openapi_is_test_openapi_read_file() {
 }
 
 #[test]
+fn require_tests_is_opt_in_and_preserves_suite_errors() {
+    let spec = example_spec();
+    let filter = "^no-such-case$";
+    assert!(run(&["test", &spec, "--filter", filter]).status.success());
+    assert_test_failure(
+        &[&spec, "--filter", filter, "--require-tests"],
+        "TEST_NO_CASES",
+    );
+    let dir = TempDir::new("require-tests");
+    let bad = dir.file("bad.yaml", "not: [valid");
+    let failed = run(&["test", &bad, "--require-tests", "--json"]);
+    assert_eq!(failed.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&failed.stdout).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report["summary"]["suiteErrors"], 1);
+}
+
+#[test]
 fn test_invalid_filter_is_test_filter_invalid() {
     let dir = TempDir::new("filter");
     let spec = dir.file("suite.arazzo.yaml", "not checked before the filter");
@@ -589,6 +606,31 @@ fn assert_command_failure(args: &[&str], code: &str) -> String {
     assert!(stdout(&plain).is_empty(), "{}", stdout(&plain));
     assert_eq!(stderr(&plain), format!("{message}\n"));
     message
+}
+
+#[test]
+fn explicit_show_selects_only_its_named_document() {
+    let dir = TempDir::new("qualified-show");
+    let one = run_spec(&dir, "./one.yaml", "fixtureGetOne");
+    let other = dir.file(
+        "two.arazzo.yaml",
+        &fs::read_to_string(&one).unwrap_or_else(|e| panic!("{e}")),
+    );
+    assert_command_failure(
+        &["show", "wf", "--dir", &dir.path().to_string_lossy()],
+        "SHOW_WORKFLOW_AMBIGUOUS",
+    );
+    let result = run(&["show", "wf", "--spec", &other, "--json"]);
+    assert!(result.status.success());
+    let body: Value = serde_json::from_slice(&result.stdout).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(body["file"], other);
+    assert_eq!(body["id"], "wf");
+    assert_command_failure(
+        &["show", "missing", "--spec", &other],
+        "SHOW_WORKFLOW_NOT_FOUND",
+    );
+    let invalid = dir.file("broken.arazzo.yaml", "not: [valid");
+    assert_command_failure(&["show", "wf", "--spec", &invalid], "SHOW_SPEC_LOAD");
 }
 
 #[test]

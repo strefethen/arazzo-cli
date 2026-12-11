@@ -334,10 +334,6 @@ pub fn list_steps(path: &str, workflow_id: &str, global: GlobalOptions) -> Resul
     output::emit_step_list(path, workflow, global.json).map_err(output_write_error)
 }
 
-pub fn show_workflow(workflow_id: &str, dir: &str, global: GlobalOptions) -> Result<(), CliError> {
-    crate::workflow_catalog::show_workflow(workflow_id, dir, global)
-}
-
 fn output_write_error(err: String) -> CliError {
     CliError::new(CLI_OUTPUT_WRITE, err)
 }
@@ -497,6 +493,7 @@ pub async fn run_tests(
     strict_inputs: bool,
     max_response_size: Option<usize>,
     fail_fast: bool,
+    require_tests: bool,
     filter: Option<String>,
     transport_flags: TransportFlags,
     message_flags: MessageTransportFlags,
@@ -595,6 +592,10 @@ pub async fn run_tests(
                 transport::eprint_warning(warning, squelched);
             }
         }
+    }
+
+    if require_tests {
+        crate::test_runner::require_cases(&result)?;
     }
 
     // Determine exit code: non-zero if any failures/errors.

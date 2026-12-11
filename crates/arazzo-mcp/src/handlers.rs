@@ -222,13 +222,22 @@ pub fn list_workflows(state: &ServerState) -> Result<Value, String> {
 // Handler: describe_workflow
 // ---------------------------------------------------------------------------
 
+fn selected_file(args: &Value) -> Result<Option<&str>, &'static str> {
+    match args.get("file") {
+        None => Ok(None),
+        Some(Value::String(label)) if !label.is_empty() => Ok(Some(label)),
+        Some(_) => Err("file must be a nonempty string from list_workflows"),
+    }
+}
+
 pub fn describe_workflow(state: &ServerState, args: &Value) -> Result<Value, String> {
     let workflow_id = args
         .get("workflow_id")
         .and_then(Value::as_str)
         .ok_or_else(|| "missing required argument: workflow_id".to_string())?;
 
-    let (loaded, wf) = match state.find_workflow(workflow_id) {
+    let file = selected_file(args).map_err(str::to_owned)?;
+    let (loaded, wf) = match state.select_workflow(workflow_id, file) {
         Ok(found) => found,
         Err(err) => return tool_err(state, &err),
     };
@@ -302,6 +311,7 @@ pub fn start_workflow(
             return Err(invalid("unknown run_workflow argument"));
         }
     }
+    let file = selected_file(args).map_err(invalid)?;
     let flag = |name: &str| match args.get(name) {
         None => Ok(false),
         Some(Value::Bool(value)) => Ok(*value),
@@ -326,7 +336,7 @@ pub fn start_workflow(
     })?;
 
     let (loaded, _wf) = state
-        .find_workflow(workflow_id)
+        .select_workflow(workflow_id, file)
         .map_err(|err| capped_error(state, &err))?;
 
     let inputs: BTreeMap<String, Value> = input_map

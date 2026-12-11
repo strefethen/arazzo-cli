@@ -270,9 +270,12 @@ async fn run(cli: Cli) -> Result<(), CliFailure> {
         Commands::Catalog { dir } => {
             handlers::catalog_workflows(&dir, global).map_err(CliFailure::from)
         }
-        Commands::Show { workflow_id, dir } => {
-            handlers::show_workflow(&workflow_id, &dir, global).map_err(CliFailure::from)
-        }
+        Commands::Show {
+            workflow_id,
+            dir,
+            spec,
+        } => workflow_catalog::show_workflow(&workflow_id, &dir, spec.as_deref(), global)
+            .map_err(CliFailure::from),
         Commands::Steps { spec, workflow_id } => {
             handlers::list_steps(&spec, &workflow_id, global).map_err(CliFailure::from)
         }
@@ -301,6 +304,7 @@ async fn run(cli: Cli) -> Result<(), CliFailure> {
             strict_inputs,
             max_response_size,
             fail_fast,
+            require_tests,
             filter,
             insecure_host,
             insecure,
@@ -329,6 +333,7 @@ async fn run(cli: Cli) -> Result<(), CliFailure> {
                 strict_inputs,
                 max_response_size,
                 fail_fast,
+                require_tests,
                 filter,
                 transport::TransportFlags {
                     insecure_hosts: insecure_host,

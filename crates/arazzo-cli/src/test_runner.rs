@@ -418,6 +418,18 @@ pub async fn run_test_suite(specs: &[PathBuf], opts: &TestRunOptions) -> TestOut
     }
 }
 
+pub(crate) fn require_cases(result: &TestOutput) -> Result<(), CliError> {
+    if matches!(result, TestOutput::Results { summary, .. }
+        if summary.total_tests == 0 && summary.suite_errors == 0)
+    {
+        return Err(CliError::new(
+            "TEST_NO_CASES",
+            "no workflow test cases ran across the selected suites. Check the paths and --filter",
+        ));
+    }
+    Ok(())
+}
+
 fn file_inputs_by_workflow(
     spec: &ArazzoSpec,
     workflow_ids: &[String],

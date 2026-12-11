@@ -116,6 +116,8 @@ Global flags:
 
 `validate` admits receive steps offline against their local AsyncAPI documents; use the repeatable `--asyncapi-server <SOURCE=KEY>` flag to select among eligible Kafka servers.
 
+Use `show <workflow-id> --spec <path>` to inspect a specific file when IDs repeat. In MCP, pass the exact `file` from `list_workflows` to `describe_workflow` or `run_workflow`. The server matches its loaded documents only. Ambiguous calls still fail.
+
 Specs may be YAML or JSON. `catalog` and `show` inspect `.yaml`, `.yml`, and `.json` files directly in the selected directory; `test` and `serve --dir` recursively discover `.arazzo.yaml`, `.arazzo.yml`, and `.arazzo.json` files.
 
 `run` flags:
@@ -176,6 +178,7 @@ admitted. Dry-run does not evaluate live success criteria.
 - `--format <tap|junit|json>` — report format (default `tap`); global `--json` overrides it
 - `--filter <regex>` — select workflow IDs; excluding a required workflow dependency is a suite error
 - `--fail-fast` — stop after the first failed case or suite error
+- `--require-tests` fails an otherwise successful invocation with zero cases across all suites. In JSON mode it returns `TEST_NO_CASES`. In TAP and JUnit modes this is a setup error on stderr with no report.
 - Shared execution options: `--input`, `--input-json`, `--header`, `--openapi`, `--http-timeout`, `--execution-timeout`, `--expr-diagnostics`, `--parallel`, `--strict-inputs`, `--max-response-size`, and all transport and Kafka flags listed above
 
 `test` sends real HTTP requests and exits nonzero for failed criteria, execution errors, or suite errors. It has no `--dry-run` option. Use `run --dry-run` to preview individual workflows first.

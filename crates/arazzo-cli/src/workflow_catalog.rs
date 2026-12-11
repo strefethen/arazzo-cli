@@ -73,14 +73,22 @@ pub(super) fn catalog_workflows(dir: &str, global: GlobalOptions) -> Result<(), 
 pub(super) fn show_workflow(
     workflow_id: &str,
     dir: &str,
+    path: Option<&str>,
     global: GlobalOptions,
 ) -> Result<(), CliError> {
-    let (spec, file) = find_workflow(dir, workflow_id)?;
+    let (spec, file) = match path {
+        Some(file) => {
+            let spec = arazzo_validate::parse(file)
+                .map_err(|err| CliError::new("SHOW_SPEC_LOAD", format!("loading {file}: {err}")))?;
+            (spec, file.to_owned())
+        }
+        None => find_workflow(dir, workflow_id)?,
+    };
     let workflow = spec
         .workflows
         .iter()
         .find(|wf| wf.workflow_id == workflow_id)
-        .ok_or_else(|| show_not_found(workflow_id, dir))?;
+        .ok_or_else(|| show_not_found(workflow_id, path.unwrap_or(dir)))?;
     output::emit_workflow_detail(&spec, workflow, file, global.json)
         .map_err(|err| CliError::new(CLI_OUTPUT_WRITE, err))
 }

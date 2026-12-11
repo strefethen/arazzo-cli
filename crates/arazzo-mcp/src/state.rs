@@ -115,8 +115,19 @@ impl ServerState {
     ///
     /// Returns an error if the workflow ID is ambiguous (exists in multiple specs).
     pub fn find_workflow(&self, workflow_id: &str) -> Result<(&LoadedSpec, &Workflow), String> {
+        self.select_workflow(workflow_id, None)
+    }
+
+    pub(crate) fn select_workflow(
+        &self,
+        workflow_id: &str,
+        file: Option<&str>,
+    ) -> Result<(&LoadedSpec, &Workflow), String> {
         let mut matches: Vec<(&LoadedSpec, &Workflow)> = Vec::new();
         for loaded in &self.specs {
+            if file.is_some_and(|label| label != loaded.file_path) {
+                continue;
+            }
             for wf in &loaded.spec.workflows {
                 if wf.workflow_id == workflow_id {
                     matches.push((loaded, wf));

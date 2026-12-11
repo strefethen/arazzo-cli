@@ -9,9 +9,9 @@ use crate::trace::{parse_trace_max_body_bytes, TRACE_BODY_PREVIEW_DEFAULT_BYTES}
 #[command(name = "arazzo")]
 #[command(
     version,
-    about = "Execute Arazzo 1.0 workflows",
-    long_about = "Execute, validate, inspect, generate, and test Arazzo 1.0 workflows.\n\nFor agents: use --json for machine-readable output, use schema <command> to discover the JSON contract, and use run --dry-run --json before a live run.",
-    after_help = "For agents:\n  1. Discover workflows: arazzo-cli catalog <dir> --json or arazzo-cli list <spec> --json\n  2. Inspect one workflow: arazzo-cli show <workflow-id> --dir <dir> --json\n  3. Inspect steps: arazzo-cli steps <spec> <workflow-id> --json\n  4. Check output contracts: arazzo-cli schema <command>\n  5. Plan execution: arazzo-cli run <spec> <workflow-id> --dry-run --json\n  6. Capture replayable evidence: add --trace <trace.json> and replay it with arazzo-cli replay <trace.json> --json\n  7. Expose workflows to agents: arazzo-cli serve --dir <dir> --allowed-dir <dir>\n\nAll commands support global --json for stable stdout where a JSON contract exists. Diagnostics go to stderr."
+    about = "Execute Arazzo 1.0 and 1.1 workflows",
+    long_about = "Execute, validate, inspect, generate, and test Arazzo 1.0 and 1.1 workflows.\n\nFor agents: use --json for machine-readable output, use schema <command> to discover the JSON contract, and use run --dry-run --json before a live run.",
+    after_help = "For agents:\n  1. Discover workflows: arazzo-cli catalog <dir> --json or arazzo-cli list <spec> --json\n  2. Inspect one workflow: arazzo-cli show <workflow-id> --dir <dir> --json\n  3. Inspect steps: arazzo-cli steps <spec> <workflow-id> --json\n  4. Check output contracts: arazzo-cli schema <command>\n  5. Plan execution: arazzo-cli run <spec> <workflow-id> --dry-run --json\n  6. Record a live run with --trace <trace.json>. Try arazzo-cli replay <trace.json> --json when the captured data is sufficient\n  7. Expose workflows to agents: arazzo-cli serve --dir <dir> --allowed-dir <dir>\n\nAll commands support global --json for stable stdout where a JSON contract exists. Diagnostics go to stderr."
 )]
 pub struct Cli {
     /// Emit machine-readable JSON on stdout when the command has a JSON contract.
@@ -22,9 +22,11 @@ pub struct Cli {
     #[arg(short = 'v', long, global = true)]
     pub verbose: bool,
 
-    /// Promote every spec validation warning to an error. Independent of the
-    /// run/test --strict-inputs flag, which governs runtime input checks.
-    #[arg(long, global = true)]
+    #[arg(
+        long,
+        global = true,
+        help = "Promote warnings to errors for validate only. For runtime input checks use --strict-inputs on run or test"
+    )]
     pub strict: bool,
 
     #[command(subcommand)]
@@ -196,7 +198,7 @@ pub enum Commands {
     },
     /// Replay a recorded trace.v2 file with deterministic response injection
     #[command(
-        after_help = "For agents:\n  - Replay is deterministic and does not need live upstream responses recorded in the trace.\n  - Use --json for parseable replay success/error envelopes.\n  - Use schema replay to inspect the JSON output contract."
+        after_help = "For agents:\n  - Replay uses recorded responses. Redaction or truncation can prevent faithful reproduction.\n  - Use --json for parseable replay success/error envelopes.\n  - Use schema replay to inspect the JSON output contract."
     )]
     Replay {
         /// Path to trace.v2 JSON file
@@ -258,6 +260,13 @@ pub enum Commands {
         /// Directory containing Arazzo spec files.
         #[arg(long = "dir", default_value = ".")]
         dir: String,
+
+        #[arg(
+            long,
+            conflicts_with = "dir",
+            help = "Inspect one exact spec path without scanning a directory"
+        )]
+        spec: Option<String>,
     },
     /// List steps within a workflow
     #[command(
@@ -275,8 +284,7 @@ pub enum Commands {
         after_help = "generate writes YAML only: to --output (a .yaml or .yml path) or to stdout. It does not support --json."
     )]
     Generate {
-        /// Path to the OpenAPI 3.x spec (YAML or JSON)
-        #[arg(long = "spec")]
+        #[arg(long = "spec", help = "Path to an OpenAPI 3.0.x spec in YAML or JSON")]
         spec: String,
 
         /// Generation scenario
@@ -289,7 +297,7 @@ pub enum Commands {
     },
     /// Print JSON Schema for a command's --json output
     Schema {
-        /// Command name (validate, list, catalog, show, steps, run, replay, generate). Omit to list available commands.
+        #[arg(help = "Schema target. Omit this argument to list available targets.")]
         command: Option<String>,
     },
     /// Run Arazzo specs as tests and report results
@@ -375,6 +383,9 @@ pub enum Commands {
         /// Stop on first failure
         #[arg(long)]
         fail_fast: bool,
+
+        #[arg(long, help = "Fail if no test cases ran across all suites")]
+        require_tests: bool,
 
         /// Regex filter on workflow IDs
         #[arg(long)]

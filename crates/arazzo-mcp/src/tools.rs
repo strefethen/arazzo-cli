@@ -6,6 +6,7 @@ use crate::state::ServerState;
 
 pub(crate) const RUN_ARGUMENTS: &[&str] = &[
     "workflow_id",
+    "file",
     "inputs",
     "dry_run",
     "parallel",
@@ -35,6 +36,11 @@ pub fn definitions(state: &ServerState) -> Vec<Value> {
                     "workflow_id": {
                         "type": "string",
                         "description": "The workflow ID to describe"
+                    },
+                    "file": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Exact file label returned by list_workflows. Selects a loaded document only."
                     }
                 },
                 "required": ["workflow_id"]
@@ -50,6 +56,11 @@ pub fn definitions(state: &ServerState) -> Vec<Value> {
                     "workflow_id": {
                         "type": "string",
                         "description": "The workflow ID to execute"
+                    },
+                    "file": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Exact file label returned by list_workflows. Selects a loaded document only."
                     },
                     "inputs": {
                         "type": "object",

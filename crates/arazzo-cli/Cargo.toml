@@ -1,6 +1,6 @@
 [package]
 name = "arazzo-cli"
-description = "CLI for executing Arazzo 1.0 API workflow specifications"
+description = "CLI for executing Arazzo 1.0 and 1.1 API workflows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
