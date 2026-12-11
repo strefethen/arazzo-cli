@@ -335,7 +335,7 @@ impl HttpClient {
     ) -> Result<Self, RuntimeError> {
         let mode = if let Some(steps) = replay_trace_steps {
             HttpClientMode::Replay(Arc::new(tokio::sync::Mutex::new(
-                ReplayState::from_trace_steps(&steps),
+                ReplayState::from_trace_steps(steps),
             )))
         } else {
             // Redirects are followed by an explicit loop in `request` so
@@ -787,7 +787,7 @@ impl HttpClient {
 
         Ok(Response::replayed(
             trace_response,
-            record.request.redirects.clone(),
+            record.request.redirects,
             cfg.response_charset.as_ref().map(Result::as_deref),
         ))
     }

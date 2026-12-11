@@ -1,10 +1,7 @@
 //! The persisted, versioned result of one `run` command.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
-use std::io::Write;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use arazzo_runtime::{
@@ -15,8 +12,6 @@ use humantime::format_rfc3339;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
-
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -408,47 +403,5 @@ fn sanitize_runtime_error(message: &str) -> String {
 }
 
 pub fn write_atomic(path: &Path, export: &RunExport) -> Result<(), String> {
-    let mut bytes = serde_json::to_vec_pretty(export)
-        .map_err(|err| format!("serializing run export JSON: {err}"))?;
-    bytes.push(b'\n');
-    let parent = path.parent().unwrap_or(Path::new("."));
-    let name = path
-        .file_name()
-        .ok_or_else(|| "--export-run must name a file".to_string())?;
-    let stamp = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temp = parent.join(format!(
-        ".{}.tmp-{}-{stamp}-{sequence}",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let result = (|| {
-        let mut file = options
-            .open(&temp)
-            .map_err(|err| format!("creating temporary run export {}: {err}", temp.display()))?;
-        file.write_all(&bytes)
-            .map_err(|err| format!("writing temporary run export {}: {err}", temp.display()))?;
-        file.sync_all()
-            .map_err(|err| format!("syncing temporary run export {}: {err}", temp.display()))?;
-        fs::rename(&temp, path).map_err(|err| {
-            format!(
-                "renaming temporary run export {} to {}: {err}",
-                temp.display(),
-                path.display()
-            )
-        })
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
+    crate::json_artifact::write(path, export)
 }

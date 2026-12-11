@@ -144,7 +144,7 @@ pub(super) fn ensure_runtime_started(
         let result = rt.block_on(async {
             let handle = engine.execute(&workflow_id, inputs);
             let _ = cancel_tx.send(handle.cancel_token().clone());
-            handle.collect().await.outputs
+            handle.result_only().await.map(|_| ())
         });
         // Signal completion BEFORE runtime shutdown so the monitor detects
         // it immediately via the flag, not via is_finished() (which waits
@@ -239,7 +239,7 @@ fn engine_event_monitor(
     controller: Arc<DebugController>,
     event_tx: mpsc::Sender<EngineEvent>,
     cancel_token: Option<ExecutionCancellation>,
-    engine_handle: thread::JoinHandle<Result<BTreeMap<String, Value>, RuntimeError>>,
+    engine_handle: thread::JoinHandle<Result<(), RuntimeError>>,
     engine_done: Arc<AtomicBool>,
 ) {
     let mut delivered = 0usize;

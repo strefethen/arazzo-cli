@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use arazzo_runtime::{EngineBuilder, EngineEvent, TraceStepRecord};
+use arazzo_runtime::{EngineBuilder, EngineEvent};
 use serde_json::Value;
 
 use crate::cli::{ExpressionDiagnosticsMode, TestFormat};
@@ -37,10 +37,13 @@ pub async fn replay_trace(
     let spec = arazzo_validate::parse(&spec_path)
         .map_err(|err| cli_error::spec_error(&err, &REPLAY_SPEC_CODES))?;
 
+    let expected_request_count = trace.steps.iter().filter(|s| s.request.is_some()).count();
+    let parallel = trace.run.parallel;
+    let (inputs, steps) = trace.into_replay();
     let mut builder = EngineBuilder::new(spec)
-        .parallel(trace.run.parallel)
+        .parallel(parallel)
         .trace(true)
-        .replay_trace_steps(trace.steps.clone());
+        .replay_trace_steps(steps);
 
     if let Some(dir) = Path::new(&spec_path).parent() {
         builder = builder.source_base_dir(dir);
@@ -66,21 +69,16 @@ pub async fn replay_trace(
         eprintln!("Workflow: {workflow_id}");
     }
 
-    let expected_request_count = trace.steps.iter().filter(|s| s.request.is_some()).count();
     let exec_result = engine
-        .execute_with_timeout(&workflow_id, trace.workflow_inputs(), execution_timeout)
+        .execute_with_timeout(&workflow_id, inputs, execution_timeout)
         .collect()
         .await;
 
-    let replay_steps: Vec<TraceStepRecord> = exec_result
+    let actual_request_count = exec_result
         .events
         .iter()
-        .filter_map(|e| match e {
-            EngineEvent::TraceStep(r) => Some(r.clone()),
-            _ => None,
-        })
-        .collect();
-    let actual_request_count = replay_steps.iter().filter(|s| s.request.is_some()).count();
+        .filter(|event| matches!(event, EngineEvent::TraceStep(step) if step.request.is_some()))
+        .count();
 
     for warning in exec_result.workflow_output_warnings() {
         eprintln!(

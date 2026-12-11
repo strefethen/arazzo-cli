@@ -70,6 +70,7 @@ pub fn parse_openapi(bytes: &[u8]) -> Result<openapiv3::OpenAPI, OpenApiParseErr
             limit: MAX_OPENAPI_NESTING_DEPTH,
         });
     }
+    drop(probe);
     arazzo_spec::parse_yaml_typed(bytes)
         .map_err(|err| OpenApiParseError::InvalidDocument(err.into()))
 }

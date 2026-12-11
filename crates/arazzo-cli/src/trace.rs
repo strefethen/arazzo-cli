@@ -32,14 +32,13 @@ pub struct TraceFile {
 impl TraceFile {
     /// The recorded inputs, each recorded bytes input restored as a
     /// content-less blob carrying its descriptor.
-    pub fn workflow_inputs(&self) -> WorkflowInputs {
-        WorkflowInputs::new(
-            self.inputs.clone(),
-            self.input_blobs
-                .iter()
-                .map(|(name, descriptor)| (name.clone(), Blob::from_descriptor(descriptor.clone())))
-                .collect(),
-        )
+    pub fn into_replay(self) -> (WorkflowInputs, Vec<TraceStepRecord>) {
+        let blobs = self
+            .input_blobs
+            .into_iter()
+            .map(|(name, descriptor)| (name, Blob::from_descriptor(descriptor)))
+            .collect();
+        (WorkflowInputs::new(self.inputs, blobs), self.steps)
     }
 }
 
@@ -172,45 +171,7 @@ pub fn write_trace_file_atomic(path: &Path, trace: &TraceFile) -> Result<(), Str
     fs::create_dir_all(&parent)
         .map_err(|err| format!("creating trace directory {}: {err}", parent.display()))?;
 
-    let stamp = match SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) {
-        Ok(delta) => delta.as_nanos(),
-        Err(_) => 0,
-    };
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("trace.json");
-    let tmp_name = format!(".{file_name}.tmp-{}-{stamp}", std::process::id());
-    let tmp_path = parent.join(tmp_name);
-
-    {
-        let mut file = fs::File::create(&tmp_path)
-            .map_err(|err| format!("creating temp trace file {}: {err}", tmp_path.display()))?;
-        serde_json::to_writer_pretty(&mut file, trace).map_err(|err| {
-            format!(
-                "serializing trace JSON to temp file {}: {err}",
-                tmp_path.display()
-            )
-        })?;
-        use std::io::Write;
-        writeln!(file)
-            .map_err(|err| format!("writing trace newline to {}: {err}", tmp_path.display()))?;
-        file.sync_all()
-            .map_err(|err| format!("syncing temp trace file {}: {err}", tmp_path.display()))?;
-    }
-
-    fs::rename(&tmp_path, path).map_err(|err| {
-        // Intentional: best-effort cleanup of temp file; the rename error
-        // is the one we propagate.
-        if fs::remove_file(&tmp_path).is_err() {
-            // Temp file may already be gone; rename error remains the primary failure.
-        }
-        format!(
-            "renaming temp trace file {} to {}: {err}",
-            tmp_path.display(),
-            path.display()
-        )
-    })
+    crate::json_artifact::write(path, trace)
 }
 
 fn redact_trace_file(

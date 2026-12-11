@@ -12,6 +12,7 @@ mod generate;
 mod handlers;
 mod header_options;
 mod input_file;
+mod json_artifact;
 mod message_transport;
 mod output;
 mod output_file;

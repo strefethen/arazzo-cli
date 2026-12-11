@@ -522,17 +522,23 @@ fn plan_workflow_ids(
         }
     }
 
-    let mut remaining = selected.clone();
+    let mut ready: BTreeSet<usize> = selected
+        .iter()
+        .copied()
+        .filter(|&index| indegree[index] == 0)
+        .collect();
     let mut order = Vec::with_capacity(selected.len());
-    while !remaining.is_empty() {
-        let Some(&next) = remaining.iter().find(|&&index| indegree[index] == 0) else {
-            return Err("suite workflow dependency graph contains a cycle".to_string());
-        };
-        remaining.remove(&next);
+    while let Some(next) = ready.pop_first() {
         order.push(spec.workflows[next].workflow_id.clone());
-        for dependent in &dependents[next] {
-            indegree[*dependent] -= 1;
+        for &dependent in &dependents[next] {
+            indegree[dependent] -= 1;
+            if indegree[dependent] == 0 {
+                ready.insert(dependent);
+            }
         }
+    }
+    if order.len() != selected.len() {
+        return Err("suite workflow dependency graph contains a cycle".to_string());
     }
     Ok(order)
 }
@@ -839,6 +845,23 @@ mod tests {
             Err(error) => panic!("expected acyclic graph: {error}"),
         };
         assert_eq!(order, ["later-ready", "root", "dependent"]);
+    }
+
+    #[test]
+    fn newly_ready_earlier_workflows_precede_later_ready_ones() {
+        let mut spec = ArazzoSpec::default();
+        for name in ["leaf", "middle", "root", "other"] {
+            spec.workflows.push(Workflow {
+                workflow_id: name.into(),
+                ..Workflow::default()
+            });
+        }
+        spec.workflows[0].depends_on = vec!["middle".into()];
+        spec.workflows[1].depends_on = vec!["root".into()];
+        let order = plan_workflow_ids(&spec, None).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(order, ["root", "middle", "leaf", "other"]);
+        spec.workflows[2].depends_on = vec!["leaf".into()];
+        assert!(plan_workflow_ids(&spec, None).is_err());
     }
 
     #[test]
