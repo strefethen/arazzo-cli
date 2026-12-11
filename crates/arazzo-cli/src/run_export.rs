@@ -18,9 +18,6 @@ use serde_json::Value;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-mod paths;
-pub(crate) use paths::validate_destination;
-
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RunExport {

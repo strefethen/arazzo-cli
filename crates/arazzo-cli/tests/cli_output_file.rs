@@ -201,6 +201,33 @@ fn a_downloaded_png_is_written_byte_identical_and_replaces_an_existing_file() {
 }
 
 #[test]
+fn incompatible_targets_fail_before_transport() {
+    let fixture = Fixture::new();
+    let source = fixture.path("api.openapi.json");
+    let before = fs::read(&source).unwrap_or_else(|e| panic!("{e}"));
+    for flags in [
+        vec!["--output-file", "image=api.openapi.json"],
+        vec![
+            "--output-file",
+            "image=report.json",
+            "--trace",
+            "./report.json",
+        ],
+        vec![
+            "--output-file",
+            "image=report.json",
+            "--export-run",
+            "report.json",
+        ],
+    ] {
+        assert_output_file_error(&fixture.run("download", &flags), "must not overwrite");
+    }
+    assert_eq!(fixture.requests(), 0);
+    assert_eq!(fs::read(&source).unwrap_or_else(|e| panic!("{e}")), before);
+    assert!(!fixture.path("report.json").exists());
+}
+
+#[test]
 fn a_fresh_target_is_created() {
     let fixture = Fixture::new();
     assert_success(&fixture.run("download", &["--output-file", "image=fresh.png"]));

@@ -38,7 +38,7 @@ or a linear stack. Runtime owns execution meaning; adapters own presentation.
 Ordinary stdout formatting remains in `output.rs`. Export serialization and
 filesystem policy belong to the export owner, not the command dispatcher or
 runtime. See the [run export contract](run-export-v1.md) for fields and semantics.
-Within that owner, private `run_export/paths.rs` handles destination identity,
+The CLI shares destination identity checks in `artifact_paths.rs`,
 prospective paths and filesystem naming equivalence. Artifact types and
 conversion remain in `run_export.rs`; path checks do not depend on the run model.
 

@@ -141,10 +141,9 @@ impl Engine {
 
             for _ in 0..max_iterations {
                 exec_ctx.check_cancelled()?;
-                if run_cursor >= steps_to_run.len() {
-                    break;
-                }
-                let idx = steps_to_run[run_cursor];
+                let Some(&idx) = steps_to_run.get(run_cursor) else {
+                    return Ok(vars.step_values(step_id));
+                };
                 let step = {
                     let mut s = workflow.steps[idx].clone();
                     merge_workflow_params(&workflow.parameters, &mut s);
@@ -172,21 +171,11 @@ impl Engine {
                     .await;
                 exec_ctx.check_cancelled()?;
                 match flow {
-                    FlowDecision::Done => {
-                        break;
-                    }
+                    FlowDecision::Done => return Ok(vars.step_values(step_id)),
                     FlowDecision::Next(next_idx) => {
-                        // Find the position of next_idx in our filtered steps_to_run set.
-                        if let Some(pos) = steps_to_run.iter().position(|&i| i == next_idx) {
-                            run_cursor = pos;
-                        } else if let Some(pos) = steps_to_run.iter().position(|&i| i >= next_idx) {
-                            // Target is not in the filtered set (steps_to_run is
-                            // sorted ascending) — resume at the first in-scope
-                            // step at or after it, never before it.
-                            run_cursor = pos;
-                        } else {
-                            // Target is past the filtered tail — nothing left in scope.
-                            break;
+                        run_cursor = steps_to_run.partition_point(|&index| index < next_idx);
+                        if run_cursor == steps_to_run.len() {
+                            return Ok(vars.step_values(step_id));
                         }
                     }
                     FlowDecision::Retry {
@@ -255,7 +244,10 @@ impl Engine {
             }
 
             exec_ctx.check_cancelled()?;
-            Ok(vars.step_values(step_id))
+            Err(RuntimeError::new(
+                RuntimeErrorKind::IterationLimitExceeded,
+                format!("workflow \"{workflow_id}\" exceeded iteration limit ({max_iterations}) while executing step \"{step_id}\""),
+            ))
         })
     }
 

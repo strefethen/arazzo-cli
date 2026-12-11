@@ -246,6 +246,29 @@ fn test_bad_input_values_are_test_input_format() {
 }
 
 #[test]
+fn malformed_headers_are_rejected_without_echoing_the_argument() {
+    let spec = example_spec();
+    let result = run(&[
+        "--json",
+        "run",
+        &spec,
+        "get-origin",
+        "--dry-run",
+        "-H",
+        "canary",
+    ]);
+    assert_eq!(result.status.code(), Some(1));
+    assert_error_object(&result, "RUN_HEADER_FORMAT");
+    assert!(!stdout(&result).contains("canary"));
+    assert!(!stderr(&result).contains("canary"));
+    let message = assert_test_failure(
+        &[&spec, "--filter", "^no-such-id$", "-H", "canary"],
+        "TEST_HEADER_FORMAT",
+    );
+    assert!(!message.contains("canary"));
+}
+
+#[test]
 fn test_unreadable_openapi_is_test_openapi_read_file() {
     let dir = TempDir::new("openapi");
     let spec = dir.file("suite.arazzo.yaml", "not checked before OpenAPI");
@@ -375,6 +398,17 @@ fn run_bad_inputs_are_run_input_format() {
         assert!(stdout(&plain).is_empty(), "{flags:?}");
         assert_eq!(stderr(&plain), format!("{message}\n"), "{flags:?}");
     }
+}
+
+#[test]
+fn trace_cannot_replace_the_run_document() {
+    let dir = TempDir::new("trace-alias");
+    let spec = run_spec(&dir, "./missing.openapi.yaml", "fixtureGetOne");
+    let before = fs::read(&spec).unwrap_or_else(|e| panic!("{e}"));
+    let output = run(&["--json", "run", &spec, "wf", "--dry-run", "--trace", &spec]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_error_object(&output, "RUN_TRACE_PATH");
+    assert_eq!(fs::read(&spec).unwrap_or_else(|e| panic!("{e}")), before);
 }
 
 #[test]
@@ -690,6 +724,19 @@ fn generate_json_is_unsupported_with_and_without_output() {
         assert_eq!(message, "generate writes YAML only; remove --json");
         assert!(!Path::new(&out).exists(), "{args:?} must not write a file");
     }
+}
+
+#[test]
+fn generate_does_not_replace_its_own_source() {
+    let dir = TempDir::new("generate-alias");
+    let path = dir.file("api.yaml", "original");
+    let result = run(&["generate", "--spec", &path, "--output", &path]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(stderr(&result).contains("must not overwrite"));
+    assert_eq!(
+        fs::read_to_string(path).unwrap_or_else(|e| panic!("{e}")),
+        "original"
+    );
 }
 
 #[test]

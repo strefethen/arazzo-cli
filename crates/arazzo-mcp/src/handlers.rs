@@ -288,6 +288,32 @@ pub fn start_workflow(
         .and_then(Value::as_str)
         .ok_or_else(|| capped_error(state, "missing required argument: workflow_id"))?;
 
+    let invalid = |message: &str| {
+        capped_error_within(
+            state.limits().max_result_bytes,
+            &json!({"code": "MCP_INVALID_ARGUMENT", "message": message}).to_string(),
+        )
+    };
+    if let Some(fields) = args.as_object() {
+        if fields
+            .keys()
+            .any(|key| !crate::tools::RUN_ARGUMENTS.contains(&key.as_str()))
+        {
+            return Err(invalid("unknown run_workflow argument"));
+        }
+    }
+    let flag = |name: &str| match args.get(name) {
+        None => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(invalid(&format!("{name} must be a boolean"))),
+    };
+    let dry_run = flag("dry_run")?;
+    let parallel = flag("parallel")?;
+    let input_map = match args.get("inputs") {
+        None => None,
+        Some(Value::Object(map)) => Some(map),
+        Some(_) => return Err(invalid("inputs must be an object")),
+    };
     let (http_timeout, execution_timeout) = state.timeouts().parse(args).map_err(|message| {
         capped_error_within(
             state.limits().max_result_bytes,
@@ -303,21 +329,11 @@ pub fn start_workflow(
         .find_workflow(workflow_id)
         .map_err(|err| capped_error(state, &err))?;
 
-    let inputs: BTreeMap<String, Value> = args
-        .get("inputs")
-        .and_then(Value::as_object)
-        .map(|obj| obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-        .unwrap_or_default();
-
-    let dry_run = args
-        .get("dry_run")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-
-    let parallel = args
-        .get("parallel")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let inputs: BTreeMap<String, Value> = input_map
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
 
     // Relative `type: openapi` source urls resolve against the spec file's
     // directory and are loaded from disk at engine build; vet every resolved

@@ -22,6 +22,10 @@ pub struct OutputFiles {
 }
 
 impl OutputFiles {
+    pub(crate) fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.targets.iter().map(|target| target.path.as_path())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.targets.is_empty()
     }

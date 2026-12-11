@@ -137,6 +137,7 @@ dependencies = [
  "base64",
  "clap",
  "futures-util",
+ "http",
  "humantime",
  "indexmap 2.13.0",
  "multer",

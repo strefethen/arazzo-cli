@@ -34,6 +34,7 @@ pub async fn run_workflow(ctx: RunContext) -> Result<(), CliError> {
     let _trace_pipeline_version = crate::trace::INTERNAL_TRACE_PIPELINE_VERSION;
     let run = ctx.run;
     let global = ctx.global;
+    let ca_path = run.message_transport.ca_cert.clone();
     if let Some(export_path) = &run.export_run {
         let mut sources = vec![Path::new(&run.spec_path)];
         sources.extend(
@@ -41,7 +42,7 @@ pub async fn run_workflow(ctx: RunContext) -> Result<(), CliError> {
                 .iter()
                 .map(|path| Path::new(path.as_str())),
         );
-        if let Err(err) = run_export::validate_destination(
+        if let Err(err) = crate::artifact_paths::validate_export(
             Path::new(export_path),
             run.trace.as_deref().map(Path::new),
             &sources,
@@ -90,27 +91,6 @@ pub async fn run_workflow(ctx: RunContext) -> Result<(), CliError> {
         }
     };
 
-    if let Some(export_path) = &run.export_run {
-        let base_dir = Path::new(&run.spec_path).parent().unwrap_or(Path::new("."));
-        let local_sources = arazzo_runtime::relative_openapi_source_paths(&spec, base_dir);
-        let mut sources = vec![PathBuf::from(&run.spec_path)];
-        sources.extend(run.openapi_flags.iter().map(PathBuf::from));
-        sources.extend(local_sources.into_iter().map(|(_, path)| path));
-        let source_refs: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
-        if let Err(err) = run_export::validate_destination(
-            Path::new(export_path),
-            run.trace.as_deref().map(Path::new),
-            &source_refs,
-        ) {
-            return Err(output::run_error(
-                "RUN_EXPORT_PATH",
-                err,
-                &[],
-                &transport_warnings,
-            ));
-        }
-    }
-
     let input_error =
         |message: String| output::run_error("RUN_INPUT_FORMAT", message, &[], &transport_warnings);
     let mut inputs = BTreeMap::<String, Value>::new();
@@ -133,16 +113,15 @@ pub async fn run_workflow(ctx: RunContext) -> Result<(), CliError> {
         .iter()
         .find(|workflow| workflow.workflow_id == run.workflow_id)
         .and_then(|workflow| workflow.inputs.as_ref());
+    let file_error =
+        |message| output::run_error("RUN_INPUT_FILE", message, &[], &transport_warnings);
+    let files = input_file::read_all(&run.input_file_flags, run.max_input_file_size, &inputs)
+        .map_err(file_error)?;
     let FileInputs {
         blobs: input_blobs,
         values: file_values,
-    } = input_file::read_all(&run.input_file_flags, run.max_input_file_size, &inputs)
-        .and_then(|files| {
-            input_file::convert(&files, &run.workflow_id, input_schema, Undeclared::Reject)
-        })
-        .map_err(|message| {
-            output::run_error("RUN_INPUT_FILE", message, &[], &transport_warnings)
-        })?;
+    } = input_file::convert(&files, &run.workflow_id, input_schema, Undeclared::Reject)
+        .map_err(file_error)?;
     inputs.extend(file_values);
     let input_blob_descriptors = input_file::descriptors(&input_blobs);
 
@@ -164,6 +143,44 @@ pub async fn run_workflow(ctx: RunContext) -> Result<(), CliError> {
             &transport_warnings,
         ));
     }
+
+    if run.trace.is_some() || run.export_run.is_some() || !output_files.is_empty() {
+        let base = Path::new(&run.spec_path).parent().unwrap_or(Path::new("."));
+        let local = arazzo_runtime::relative_openapi_source_paths(&spec, base);
+        let mut protected = vec![Path::new(&run.spec_path)];
+        protected.extend(
+            run.openapi_flags
+                .iter()
+                .map(|path| Path::new(path.as_str())),
+        );
+        protected.extend(local.iter().map(|(_, path)| path.as_path()));
+        protected.extend(files.iter().map(input_file::InputFile::path));
+        protected.extend(ca_path.as_deref());
+        let trace = run.trace.as_deref().map(Path::new);
+        if let Some(export) = run.export_run.as_deref().map(Path::new) {
+            crate::artifact_paths::validate_export(export, trace, &protected).map_err(|err| {
+                output::run_error("RUN_EXPORT_PATH", err, &[], &transport_warnings)
+            })?;
+            protected.push(export);
+        }
+        if let Some(path) = trace {
+            crate::artifact_paths::check_destination("--trace", path, protected.iter().copied())
+                .map_err(|err| {
+                    output::run_error("RUN_TRACE_PATH", err, &[], &transport_warnings)
+                })?;
+            protected.push(path);
+        }
+        for path in output_files.paths() {
+            crate::artifact_paths::check_destination(
+                "--output-file",
+                path,
+                protected.iter().copied(),
+            )
+            .map_err(|err| output::run_error("RUN_OUTPUT_FILE", err, &[], &transport_warnings))?;
+            protected.push(path);
+        }
+    }
+    drop(files);
 
     // One sensitive input-name set feeds the `--verbose` echo, the trace file
     // and the run export, so the three sinks cannot disagree about what is a secret.
@@ -189,19 +206,12 @@ pub async fn run_workflow(ctx: RunContext) -> Result<(), CliError> {
         ..ClientConfig::default()
     };
     run.transport.apply(&mut cfg, true);
-    for header in run.header_flags {
-        let parsed = header
-            .split_once(':')
-            .map(|(k, v)| (k.trim(), v.trim_start()))
-            .or_else(|| header.split_once('=').map(|(k, v)| (k.trim(), v)));
-        if let Some((k, v)) = parsed {
-            cfg.default_headers.insert(k.to_string(), v.to_string());
-        } else {
-            eprintln!(
-                "warning: ignoring malformed header (expected 'Name: value' or 'Name=value'): {header}"
-            );
-        }
-    }
+    cfg.default_headers
+        .extend(
+            crate::header_options::parse(run.header_flags).map_err(|message| {
+                output::run_error("RUN_HEADER_FORMAT", message, &[], &transport_warnings)
+            })?,
+        );
 
     let mut builder = EngineBuilder::new(spec)
         .client_config(cfg)

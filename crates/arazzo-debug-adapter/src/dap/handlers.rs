@@ -485,10 +485,14 @@ pub(super) fn parse_launch_config(arguments: &Value) -> Result<LaunchConfig, Str
                 .collect::<BTreeMap<_, _>>()
         })
         .unwrap_or_default();
-    let dry_run = arguments
-        .get("dryRun")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    if arguments.get("dry_run").is_some() {
+        return Err("use the boolean launch option 'dryRun'".to_string());
+    }
+    let dry_run = match arguments.get("dryRun") {
+        None => false,
+        Some(Value::Bool(enabled)) => *enabled,
+        Some(_) => return Err("launch option 'dryRun' must be a boolean".to_string()),
+    };
     let stop_on_entry = arguments
         .get("stopOnEntry")
         .and_then(Value::as_bool)
@@ -566,6 +570,25 @@ mod tests {
         );
         assert_eq!(breakpoints[1].line, 10);
         assert_eq!(breakpoints[1].condition.as_deref(), None);
+    }
+
+    #[test]
+    fn preview_must_be_an_explicit_boolean() {
+        for args in [
+            json!({"spec":"demo.yaml","dryRun":"true"}),
+            json!({"spec":"demo.yaml","dryRun":null}),
+            json!({"spec":"demo.yaml","dry_run":true}),
+        ] {
+            assert!(parse_launch_config(&args).is_err());
+        }
+        for enabled in [false, true] {
+            let args = json!({"spec":"demo.yaml","dryRun":enabled});
+            assert_eq!(parse_launch_config(&args).map(|c| c.dry_run), Ok(enabled));
+        }
+        assert_eq!(
+            parse_launch_config(&json!({"spec":"demo.yaml"})).map(|c| c.dry_run),
+            Ok(false)
+        );
     }
 
     #[test]

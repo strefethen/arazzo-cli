@@ -131,6 +131,14 @@ pub fn generate_workflow(
         }
     }
 
+    if let Some(path) = output_path {
+        crate::artifact_paths::check_destination(
+            "--output",
+            Path::new(path),
+            [Path::new(spec_path)],
+        )
+        .map_err(|err| CliError::new("GENERATE_OUTPUT_PATH", err))?;
+    }
     let bytes = fs::read(spec_path).map_err(|err| {
         CliError::new(
             "GENERATE_OPENAPI_READ_FILE",
@@ -524,21 +532,8 @@ pub async fn run_tests(
     let input_files = crate::input_file::read_all(&input_file, max_input_file_size, &inputs)
         .map_err(|message| CliError::new("TEST_INPUT_FILE", message))?;
 
-    // Parse headers.
-    let mut headers = BTreeMap::new();
-    for h in header {
-        let parsed = h
-            .split_once(':')
-            .map(|(k, v)| (k.trim(), v.trim_start()))
-            .or_else(|| h.split_once('=').map(|(k, v)| (k.trim(), v)));
-        if let Some((k, v)) = parsed {
-            headers.insert(k.to_string(), v.to_string());
-        } else {
-            eprintln!(
-                "warning: ignoring malformed header (expected 'Name: value' or 'Name=value'): {h}"
-            );
-        }
-    }
+    let headers = crate::header_options::parse(header)
+        .map_err(|message| CliError::new("TEST_HEADER_FORMAT", message))?;
 
     // Load OpenAPI files once.
     let mut openapi_bytes = Vec::new();

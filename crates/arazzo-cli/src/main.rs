@@ -5,10 +5,12 @@
 //! Commands: `run`, `replay`, `validate`, `list`, `steps`, `catalog`, `show`,
 //! `generate`, `schema`, `serve`.
 
+mod artifact_paths;
 mod cli;
 mod cli_error;
 mod generate;
 mod handlers;
+mod header_options;
 mod input_file;
 mod message_transport;
 mod output;

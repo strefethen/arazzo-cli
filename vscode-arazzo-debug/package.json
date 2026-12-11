@@ -90,6 +90,11 @@
                 "description": "Input key/value map passed to workflow execution.",
                 "default": {}
               },
+              "dryRun": {
+                "type": "boolean",
+                "description": "Preview the workflow without contacting upstream services. Response-dependent values may be unavailable.",
+                "default": false
+              },
               "stopOnEntry": {
                 "type": "boolean",
                 "description": "Pause immediately at workflow entry before the first step.",
@@ -124,6 +129,19 @@
           }
         ],
         "configurationSnippets": [
+          {
+            "label": "Arazzo: Preview Workflow",
+            "description": "Debug a dry run with transport skipped.",
+            "body": {
+              "type": "arazzo",
+              "request": "launch",
+              "name": "Preview ${1:workflow-name}",
+              "spec": "^\"\\${file}\"",
+              "workflowId": "${2:workflow-id}",
+              "dryRun": true,
+              "inputs": {}
+            }
+          },
           {
             "label": "Arazzo: Debug Workflow",
             "description": "Debug an Arazzo workflow spec.",

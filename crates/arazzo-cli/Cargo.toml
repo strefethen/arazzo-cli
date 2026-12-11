@@ -19,6 +19,7 @@ arazzo-mcp = { path = "../arazzo-mcp" }
 arazzo-validate = { path = "../arazzo-validate" }
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
+http = "1"
 humantime = "2"
 indexmap = "2"
 openapiv3 = "2"

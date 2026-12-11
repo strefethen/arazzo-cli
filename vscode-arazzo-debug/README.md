@@ -53,6 +53,7 @@ Add to `.vscode/launch.json`:
 |--------|------|-------------|
 | `spec` | string | Path to the `.arazzo.yaml` file. Use `${file}` for the active editor. |
 | `workflowId` | string | ID of the workflow to execute. |
+| `dryRun` | boolean | Set to `true` to preview without sending requests. Values that require real responses can be unavailable. Omit it for live execution. |
 | `inputs` | object | Key/value map passed as workflow inputs. |
 | `stopOnEntry` | boolean | Pause at workflow entry before the first step. Default: `false`. |
 

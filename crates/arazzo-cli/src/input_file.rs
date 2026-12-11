@@ -106,6 +106,10 @@ enum Row {
 }
 
 impl InputFile {
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     fn refused(&self, reason: impl std::fmt::Display) -> String {
         format!("--input-file input \"{}\": {reason}", self.name)
     }

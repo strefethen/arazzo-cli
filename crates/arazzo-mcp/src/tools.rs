@@ -4,6 +4,15 @@ use serde_json::{json, Value};
 
 use crate::state::ServerState;
 
+pub(crate) const RUN_ARGUMENTS: &[&str] = &[
+    "workflow_id",
+    "inputs",
+    "dry_run",
+    "parallel",
+    "http_timeout_seconds",
+    "execution_timeout_seconds",
+];
+
 /// Returns the tool definitions for the MCP `tools/list` response.
 pub fn definitions(state: &ServerState) -> Vec<Value> {
     let timeouts = state.timeouts();
@@ -36,6 +45,7 @@ pub fn definitions(state: &ServerState) -> Vec<Value> {
             "description": "Execute an Arazzo workflow with the given inputs and return its outputs. Use list_workflows or describe_workflow first to discover available workflows and their required inputs. Kafka SASL credentials come from the server's ARAZZO_KAFKA_USERNAME and ARAZZO_KAFKA_PASSWORD environment variables, never from tool arguments. A bytes output is returned as its descriptor, {\"kind\":\"bytes\",\"size\":<n>,\"sha256\":\"<hex>\"} with optional mediaType and filename, or {\"kind\":\"bytes\",\"redacted\":true}; bytes are never returned.",
             "inputSchema": {
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                     "workflow_id": {
                         "type": "string",
@@ -132,4 +142,23 @@ pub fn definitions(state: &ServerState) -> Vec<Value> {
             }
         }),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn execution_arguments_match_advertised_properties() {
+        let tools = definitions(&ServerState::empty());
+        let run = tools
+            .iter()
+            .find(|tool| tool["name"] == "run_workflow")
+            .unwrap_or_else(|| panic!("missing run_workflow"));
+        let keys = run["inputSchema"]["properties"]
+            .as_object()
+            .unwrap_or_else(|| panic!("missing properties"));
+        assert_eq!(keys.len(), RUN_ARGUMENTS.len());
+        assert!(RUN_ARGUMENTS.iter().all(|key| keys.contains_key(*key)));
+    }
 }

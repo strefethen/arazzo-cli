@@ -605,6 +605,30 @@ fn test_unknown_method() {
 }
 
 #[test]
+fn malformed_preview_never_reaches_transport() {
+    let hit = Arc::new(AtomicBool::new(false));
+    let observed = Arc::clone(&hit);
+    let server = start_server(move |_, _| {
+        observed.store(true, Ordering::SeqCst);
+        (200, "{}".into())
+    });
+    let state = rooted_state_from_spec("test.arazzo.yaml", make_spec(&server.base_url));
+    let messages = build_messages(&[
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_workflow","arguments":{"workflow_id":"get-data","dry_run":"true"}}}),
+    ]);
+    let (reader, mut output) = eof_after_responses(messages);
+    protocol::serve(reader, &mut output, &state).unwrap_or_else(|e| panic!("{e}"));
+    let replies = parse_responses(&output);
+    assert!(!hit.load(Ordering::SeqCst));
+    assert_eq!(replies.len(), 1);
+    assert!(is_tool_error(&replies[0]));
+    assert_eq!(
+        extract_tool_text(&replies[0]).unwrap_or(Value::Null)["code"],
+        "MCP_INVALID_ARGUMENT"
+    );
+}
+
+#[test]
 fn test_dry_run() {
     let server = start_server(|_method, _url| {
         panic!("dry-run should not make HTTP requests");

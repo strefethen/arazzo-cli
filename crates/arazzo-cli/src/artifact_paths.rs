@@ -1,5 +1,3 @@
-//! Resolve export destinations without letting a later trace write create an alias.
-
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -8,7 +6,23 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static PROBE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) fn validate_destination(
+pub(crate) fn check_destination<'a>(
+    label: &str,
+    target: &Path,
+    protected: impl IntoIterator<Item = &'a Path>,
+) -> Result<(), String> {
+    if target.as_os_str().is_empty() {
+        return Err(format!("{label} path must not be empty"));
+    }
+    for other in protected {
+        if paths_alias(target, other)? {
+            return Err(format!("{label} must not overwrite {}", other.display()));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_export(
     export: &Path,
     trace: Option<&Path>,
     sources: &[&Path],
