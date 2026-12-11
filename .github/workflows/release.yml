@@ -80,6 +80,11 @@ jobs:
           BIN_PATH="target/release/${BIN_NAME}${{ matrix.exe_suffix }}"
           "$BIN_PATH" serve --help >/dev/null
           "$BIN_PATH" --json validate examples/httpbin-get.arazzo.yaml >/dev/null
+          "$BIN_PATH" --json run examples/httpbin-get.arazzo.yaml get-origin --dry-run |
+            python -c 'import json, sys
+          body = json.load(sys.stdin)
+          if body.get("kind") != "dryRun" or [(r["method"],r["stepId"]) for r in body["requests"]] != [("GET","fetch-ip")]:
+              sys.exit("unexpected dry-run plan")'
 
       - name: Package release asset
         shell: bash
@@ -121,7 +126,25 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum -- * > SHA256SUMS.txt
+          assets=(
+            "${BIN_NAME}-${RELEASE_TAG}-linux-x86_64"
+            "${BIN_NAME}-${RELEASE_TAG}-macos"
+            "${BIN_NAME}-${RELEASE_TAG}-windows-x86_64.exe"
+          )
+          shopt -s nullglob dotglob
+          found=(*)
+          if (( ${#found[@]} != ${#assets[@]} )); then
+            echo "Unexpected release asset count" >&2
+            exit 1
+          fi
+          for asset in "${assets[@]}"; do
+            if [[ ! -f "$asset" || ! -s "$asset" ]]; then
+              echo "Missing or empty release binary $asset" >&2
+              exit 1
+            fi
+          done
+          sha256sum -- "${assets[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
 
       # The release body is the CHANGELOG section for this tag, never
       # GitHub's generated summary alone -- with no PRs in the range that

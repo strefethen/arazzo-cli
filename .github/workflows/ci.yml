@@ -281,7 +281,7 @@ jobs:
           node-version: "22"
 
       - name: Install extension dependencies
-        run: npm install
+        run: npm ci
         working-directory: vscode-arazzo-debug
 
       - name: Typecheck extension
