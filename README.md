@@ -102,6 +102,7 @@ arazzo-cli list <spec>                     List workflows in a spec
 arazzo-cli steps <spec> <workflow-id>      List steps within a workflow
 arazzo-cli catalog <dir>                   Discover specs directly within a directory
 arazzo-cli show <workflow-id> --dir <dir>  Display workflow details (inputs, outputs, steps)
+arazzo-cli show <workflow-id> --spec <path>  Inspect one file when IDs repeat
 arazzo-cli generate --spec <openapi>       Generate Arazzo workflows from an OpenAPI spec
 arazzo-cli schema [command]                Print JSON Schema for a command's --json output
 arazzo-cli test <paths>...                 Run workflows as tests (TAP, JUnit XML, or JSON)
@@ -262,7 +263,7 @@ Abbreviated structure (not a complete replayable artifact; the tool version refl
 ```json
 {
   "schemaVersion": "trace.v2",
-  "tool": { "name": "arazzo", "version": "0.12.0" },
+  "tool": { "name": "arazzo", "version": "0.13.0" },
   "run": {
     "workflowId": "status-check",
     "status": "success",
@@ -985,8 +986,8 @@ Not restricted:
 | Tool | Description |
 |------|-------------|
 | `list_workflows` | Discover all workflows across loaded specs (IDs, summaries, inputs, outputs) |
-| `describe_workflow` | Full input schema, output names, step summaries, and source descriptions for a workflow |
-| `run_workflow` | Execute a workflow with inputs and return structured outputs. Supports `dry_run`, `parallel`, and timeout options. |
+| `describe_workflow` | Inspect inputs, outputs, steps and sources. Use the exact `file` from `list_workflows` to select a document. |
+| `run_workflow` | Execute a workflow with optional `file`, `inputs`, `dry_run`, `parallel`, and timeout options. Use the boolean `dry_run: true` for preview. Unknown arguments and malformed controls fail before execution. |
 | `validate_spec` | Validate an Arazzo spec YAML file and return any errors and warnings, each with its `kind`, including `nonTextualResponseBody` |
 
 **Authoring assistance**

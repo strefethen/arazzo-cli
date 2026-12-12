@@ -6,9 +6,9 @@
     <meta name="color-scheme" content="light dark">
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#080f1e">
-    <meta name="arazzo-cli:version" content="0.12.0">
-    <meta name="arazzo-cli:release-tag" content="v0.12.0">
-    <meta name="arazzo-cli:page-updated" content="2026-12-07">
+    <meta name="arazzo-cli:version" content="0.13.0">
+    <meta name="arazzo-cli:release-tag" content="v0.13.0">
+    <meta name="arazzo-cli:page-updated" content="2026-12-12">
     <title>arazzo-cli — Execute API workflows from YAML</title>
     <meta name="description" content="Standalone Arazzo workflow executor, CI test runner, and VS Code debugger. Define multi-step HTTP and Kafka workflows in YAML, then validate, run, test, trace, replay, and debug them.">
     <meta property="og:title" content="arazzo-cli — Execute API workflows from YAML">
@@ -27,12 +27,12 @@
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "arazzo-cli",
-        "softwareVersion": "0.12.0",
-        "dateModified": "2026-12-07",
+        "softwareVersion": "0.13.0",
+        "dateModified": "2026-12-12",
         "operatingSystem": "Linux, macOS, Windows",
         "applicationCategory": "DeveloperApplication",
         "description": "Standalone Arazzo workflow executor, CI test runner, and VS Code debugger. Define multi-step HTTP and Kafka workflows in YAML, then validate, run, test, trace, replay, and debug them.",
-        "downloadUrl": "https://github.com/strefethen/arazzo-cli/releases/tag/v0.12.0",
+        "downloadUrl": "https://github.com/strefethen/arazzo-cli/releases/tag/v0.13.0",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
         "license": "https://opensource.org/licenses/MIT"
     }
@@ -322,7 +322,7 @@
         <div class="relative z-10 text-center px-6 max-w-4xl mx-auto mb-12 md:mb-16">
             <a id="hero-badge" href="#whats-new" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-surface border border-line text-xs text-ink-2 hover:text-ink transition-colors mb-8">
                 <span class="w-1.5 h-1.5 rounded-full bg-accent-teal animate-pulse"></span>
-                v0.12.0 &middot; Arazzo 1.1.0 &middot; OpenAPI Initiative
+                v0.13.0 &middot; Arazzo 1.1.0 &middot; OpenAPI Initiative
             </a>
             <h1 id="hero-title" class="text-4xl sm:text-5xl md:text-7xl font-extrabold leading-[1.08] tracking-tight mb-6">
                 Execute API workflows<br>
@@ -400,29 +400,29 @@
     <section id="whats-new" class="py-24 md:py-32 bg-alt">
         <div class="max-w-6xl mx-auto px-6">
             <div class="text-center mb-16">
-                <h2 class="text-3xl md:text-5xl font-extrabold tracking-tight mb-4">New in v0.12.0</h2>
-                <p class="text-lg text-ink-2 max-w-2xl mx-auto">Run exports redact schema-declared secret inputs, YAML parsing limits alias expansion, and MCP clients can cancel queued calls and get more detailed validation results.</p>
+                <h2 class="text-3xl md:text-5xl font-extrabold tracking-tight mb-4">New in v0.13.0</h2>
+                <p class="text-lg text-ink-2 max-w-2xl mx-auto">Pick the right workflow when IDs repeat, catch empty CI runs, and keep traces and exports from overwriting your inputs.</p>
             </div>
             <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
                 <div class="new-card card rounded-2xl p-6">
-                    <i data-lucide="shield" class="w-6 h-6 mb-4" style="color:var(--i-blue)"></i>
-                    <h3 class="text-lg font-bold mb-2">YAML alias limits</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">Alias expansion is bounded by text as well as node count, in every command that reads YAML. A 71 KB file could previously make the parser allocate over 130 MB.</p>
+                    <i data-lucide="file-search" class="w-6 h-6 mb-4" style="color:var(--i-blue)"></i>
+                    <h3 class="text-lg font-bold mb-2">Select by file</h3>
+                    <p class="text-ink-2 text-sm leading-relaxed">Use <code class="inline">show --spec</code> to inspect one document. In MCP, pass the exact <code class="inline">file</code> label from <code class="inline">list_workflows</code> to describe or run it.</p>
                 </div>
                 <div class="new-card card rounded-2xl p-6">
-                    <i data-lucide="eye-off" class="w-6 h-6 mb-4" style="color:var(--i-teal)"></i>
-                    <h3 class="text-lg font-bold mb-2">Export redaction</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">An input declared <code class="inline">writeOnly: true</code> or <code class="inline">format: password</code> is redacted in <code class="inline">--export-run</code> files, as it already was in traces and <code class="inline">--verbose</code>.</p>
+                    <i data-lucide="list-checks" class="w-6 h-6 mb-4" style="color:var(--i-teal)"></i>
+                    <h3 class="text-lg font-bold mb-2">Catch empty test runs</h3>
+                    <p class="text-ink-2 text-sm leading-relaxed">Add <code class="inline">--require-tests</code> to fail a CI job when no cases ran across all suites. JSON reports <code class="inline">TEST_NO_CASES</code>.</p>
                 </div>
                 <div class="new-card card rounded-2xl p-6">
-                    <i data-lucide="circle-slash" class="w-6 h-6 mb-4" style="color:var(--i-indigo)"></i>
-                    <h3 class="text-lg font-bold mb-2">Cancel queued MCP calls</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">An MCP client can remove a tool call from the queue with <code class="inline">notifications/cancelled</code>, preventing it from running.</p>
+                    <i data-lucide="shield" class="w-6 h-6 mb-4" style="color:var(--i-indigo)"></i>
+                    <h3 class="text-lg font-bold mb-2">Protect input files</h3>
+                    <p class="text-ink-2 text-sm leading-relaxed">Trace, export and output paths are checked for conflicts before execution. The generator also refuses to overwrite its OpenAPI source.</p>
                 </div>
                 <div class="new-card card rounded-2xl p-6">
                     <i data-lucide="repeat" class="w-6 h-6 mb-4" style="color:var(--i-amber)"></i>
-                    <h3 class="text-lg font-bold mb-2">Retry diagnostics</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">Steps keep their inherited retry budget even with their own <code class="inline">onFailure</code> actions. If retries run out, the error includes the last attempt’s reason.</p>
+                    <h3 class="text-lg font-bold mb-2">Report exhausted loops</h3>
+                    <p class="text-ink-2 text-sm leading-relaxed">If a selected step loops until its iteration budget runs out, <code class="inline">run --step</code> now exits with an error, including with <code class="inline">--no-deps</code>.</p>
                 </div>
             </div>
             <div class="grid md:grid-cols-2 gap-5 mb-8">
@@ -431,27 +431,23 @@
                         <i data-lucide="shield-check" class="w-5 h-5 flex-shrink-0" style="color:var(--i-teal)"></i>
                         <h3 class="font-bold">MCP server, explicit trust</h3>
                     </div>
-                    <p class="text-ink-2 text-sm leading-relaxed"><code class="inline">arazzo-cli serve</code> exposes loaded workflows to an MCP client, which can run them with your credentials and no per-call approval. File reads stay inside the configured roots. Workflows can contact any host the process can reach. See the <a href="https://github.com/strefethen/arazzo-cli/blob/v0.12.0/SECURITY.md" class="text-link hover:underline">security policy</a>.</p>
-                    <p class="text-ink-2 text-sm leading-relaxed mt-3">The MCP <code class="inline">validate_spec</code> tool now checks for text reads from operations that declare only binary success responses, including reads in inherited workflow actions. Each warning and error includes a <code class="inline">kind</code> field.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed"><code class="inline">arazzo-cli serve</code> exposes loaded workflows to an MCP client, which can run them with your credentials and no per-call approval. File reads stay inside the configured roots. Workflows can contact any host the process can reach. See the <a href="https://github.com/strefethen/arazzo-cli/blob/v0.13.0/SECURITY.md" class="text-link hover:underline">security policy</a>.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed mt-3">For a preview, send <code class="inline">"dry_run": true</code> to <code class="inline">run_workflow</code>. Omitting it still requests live execution. The dispatcher now enforces <code class="inline">--max-pending-requests</code> between calls.</p>
                 </div>
                 <div class="new-card card rounded-2xl p-6">
                     <div class="flex items-center gap-2.5 mb-2">
                         <i data-lucide="triangle-alert" class="w-5 h-5 flex-shrink-0" style="color:rgb(var(--warn))"></i>
                         <h3 class="font-bold text-warn">Breaking changes</h3>
                     </div>
-                    <p class="text-ink-2 text-sm leading-relaxed">Documents with heavy YAML alias reuse can now be refused. The limits are 3 bytes of expanded text per input byte plus 64 KiB, and 2 nodes per input byte plus 1,024. Scripts that match the entire exhausted-retry message need to account for the appended failure reason.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed">Check scripts for malformed headers or unknown MCP run arguments. Both stop execution. Trace files now use private permissions on Unix. OpenAPI generation and MCP OpenAPI inspection reject documents nested more than 48 levels deep.</p>
                 </div>
             </div>
             <p class="text-center text-sm">
-                <a href="https://github.com/strefethen/arazzo-cli/releases/tag/v0.12.0" class="inline-flex items-center gap-2 text-link font-semibold hover:underline">
+                <a href="https://github.com/strefethen/arazzo-cli/releases/tag/v0.13.0" class="inline-flex items-center gap-2 text-link font-semibold hover:underline">
                     Read the full release notes
                     <i data-lucide="external-link" class="w-4 h-4"></i>
                 </a>
             </p>
-            <div class="new-card card rounded-2xl p-6 mt-8">
-                <h3 class="font-bold mb-2">Unreleased fixes on main</h3>
-                <p class="text-ink-2 text-sm leading-relaxed">The MCP dispatcher now enforces <code class="inline">--max-pending-requests</code> while reading incoming messages between tool calls. OpenAPI documents nested deeper than 48 levels are refused by <code class="inline">generate</code> and the MCP <code class="inline">generate_workflow</code> and <code class="inline">describe_openapi</code> tools. See the <a href="https://github.com/strefethen/arazzo-cli/blob/main/CHANGELOG.md#unreleased" class="text-link hover:underline">unreleased changelog</a>.</p>
-            </div>
         </div>
     </section>
 
@@ -516,7 +512,7 @@
                         <i data-lucide="file-text" class="w-6 h-6" style="color:var(--i-blue)"></i>
                     </div>
                     <h3 class="text-lg font-bold mb-2">Response Body Decoding</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">Response bodies follow their declared media type. Use arazzo-cli’s <a href="https://github.com/strefethen/arazzo-cli/blob/v0.12.0/README.md#x-response-charset" class="text-link hover:underline"><code class="inline">x-response-charset</code> extension</a> to read text served as bytes, such as CSV sent as <code class="inline">application/octet-stream</code>. In CI, <code class="inline">validate --strict</code> treats <code class="inline">nonTextualResponseBody</code> warnings as errors.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed">Response bodies follow their declared media type. Use arazzo-cli’s <a href="https://github.com/strefethen/arazzo-cli/blob/v0.13.0/README.md#x-response-charset" class="text-link hover:underline"><code class="inline">x-response-charset</code> extension</a> to read text served as bytes, such as CSV sent as <code class="inline">application/octet-stream</code>. In CI, <code class="inline">validate --strict</code> treats <code class="inline">nonTextualResponseBody</code> warnings as errors.</p>
                 </div>
                 <div class="feature-card card rounded-2xl p-6">
                     <div class="w-12 h-12 rounded-xl bg-accent-blue/10 flex items-center justify-center mb-4">
@@ -551,7 +547,7 @@
                         <i data-lucide="check-check" class="w-6 h-6" style="color:var(--i-green)"></i>
                     </div>
                     <h3 class="text-lg font-bold mb-2">Test Suites</h3>
-                    <p class="text-ink-2 text-sm leading-relaxed">arazzo-cli test runs workflows from files or directories against real APIs. TAP, JUnit XML, or JSON reports, regex filtering, fail-fast, and non-zero exit on any failure.</p>
+                    <p class="text-ink-2 text-sm leading-relaxed">arazzo-cli test runs workflows from files or directories against real APIs. Choose TAP, JUnit XML or JSON reports. Add <code class="inline">--require-tests</code> to catch a filter that matches no workflows.</p>
                 </div>
                 <div class="feature-card card rounded-2xl p-6">
                     <div class="w-12 h-12 rounded-xl bg-amber-400/10 flex items-center justify-center mb-4">
@@ -683,22 +679,22 @@
 
             <div class="space-y-6 mb-16">
                 <div>
-                    <p class="text-ink-2 text-sm font-medium mb-3">Install v0.12.0 from source</p>
+                    <p class="text-ink-2 text-sm font-medium mb-3">Install v0.13.0 from source</p>
                     <div class="terminal-block">
-                        <span class="prompt">$</span> cargo install <span class="flag">--git</span> <span class="arg">https://github.com/strefethen/arazzo-cli.git</span> <span class="flag">--tag</span> <span class="arg">v0.12.0</span> <span class="flag">--locked</span> arazzo-cli
+                        <span class="prompt">$</span> cargo install <span class="flag">--git</span> <span class="arg">https://github.com/strefethen/arazzo-cli.git</span> <span class="flag">--tag</span> <span class="arg">v0.13.0</span> <span class="flag">--locked</span> arazzo-cli
                     </div>
                 </div>
                 <div>
                     <p class="text-ink-2 text-sm font-medium mb-3">Or download a prebuilt binary</p>
                     <div class="terminal-block">
                         <span class="comment"># Linux x86_64, macOS, and Windows x86_64</span><br>
-                        <span class="prompt">$</span> gh release download v0.12.0 <span class="flag">-R</span> <span class="arg">strefethen/arazzo-cli</span> <span class="flag">-p</span> <span class="arg">'arazzo-cli-v0.12.0-*'</span>
+                        <span class="prompt">$</span> gh release download v0.13.0 <span class="flag">-R</span> <span class="arg">strefethen/arazzo-cli</span> <span class="flag">-p</span> <span class="arg">'arazzo-cli-v0.13.0-*'</span>
                     </div>
                 </div>
                 <div>
                     <p class="text-ink-2 text-sm font-medium mb-3">Get the example workflows</p>
                     <div class="terminal-block">
-                        <span class="prompt">$</span> git clone <span class="flag">--branch</span> <span class="arg">v0.12.0</span> <span class="flag">--depth</span> <span class="arg">1</span> <span class="arg">https://github.com/strefethen/arazzo-cli.git</span><br>
+                        <span class="prompt">$</span> git clone <span class="flag">--branch</span> <span class="arg">v0.13.0</span> <span class="flag">--depth</span> <span class="arg">1</span> <span class="arg">https://github.com/strefethen/arazzo-cli.git</span><br>
                         <span class="prompt">$</span> cd arazzo-cli
                     </div>
                 </div>
@@ -720,7 +716,7 @@
                 <div>
                     <p class="text-ink-2 text-sm font-medium mb-3">Run workflows as tests in CI</p>
                     <div class="terminal-block">
-                        <span class="prompt">$</span> arazzo-cli test <span class="arg">examples/httpbin-get.arazzo.yaml</span> <span class="flag">--filter</span> <span class="arg">'^get-origin$'</span> <span class="flag">--format</span> <span class="arg">junit</span>
+                        <span class="prompt">$</span> arazzo-cli test <span class="arg">examples/httpbin-get.arazzo.yaml</span> <span class="flag">--filter</span> <span class="arg">'^get-origin$'</span> <span class="flag">--require-tests</span> <span class="flag">--format</span> <span class="arg">junit</span>
                     </div>
                 </div>
                 <div>
@@ -730,7 +726,7 @@
                     </div>
                 </div>
                 <div>
-                    <p class="text-ink-2 text-sm font-medium mb-3">Validate a Kafka receive workflow without a broker (<a href="https://github.com/strefethen/arazzo-cli/blob/v0.12.0/docs/kafka-receive.md" class="text-link hover:underline">full Kafka guide</a>)</p>
+                    <p class="text-ink-2 text-sm font-medium mb-3">Validate a Kafka receive workflow without a broker (<a href="https://github.com/strefethen/arazzo-cli/blob/v0.13.0/docs/kafka-receive.md" class="text-link hover:underline">full Kafka guide</a>)</p>
                     <div class="terminal-block">
                         <span class="prompt">$</span> arazzo-cli validate <span class="arg">examples/kafka-order-followup.arazzo.yaml</span>
                     </div>
@@ -746,7 +742,7 @@
                     <i data-lucide="puzzle" class="w-5 h-5"></i>
                     VS Code Extension
                 </a>
-                <a href="https://github.com/strefethen/arazzo-cli/releases/tag/v0.12.0" class="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-full font-semibold text-ink border border-line hover:border-ink-3 transition-colors">
+                <a href="https://github.com/strefethen/arazzo-cli/releases/tag/v0.13.0" class="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-full font-semibold text-ink border border-line hover:border-ink-3 transition-colors">
                     <i data-lucide="download" class="w-5 h-5"></i>
                     Download Binaries
                 </a>
@@ -762,7 +758,7 @@
                 <div class="flex items-center gap-2.5">
                     <img src="https://raw.githubusercontent.com/strefethen/arazzo-cli/main/vscode-arazzo-debug/images/icon.png" alt="" class="w-6 h-6 rounded-md">
                     <span class="font-medium text-ink-2">arazzo-cli</span>
-                    <a href="https://github.com/strefethen/arazzo-cli/releases/tag/v0.12.0" class="text-sm text-ink-3 hover:text-ink transition-colors">v0.12.0</a>
+                    <a href="https://github.com/strefethen/arazzo-cli/releases/tag/v0.13.0" class="text-sm text-ink-3 hover:text-ink transition-colors">v0.13.0</a>
                 </div>
                 <div class="flex flex-wrap items-center justify-center gap-6 text-sm text-ink-3">
                     <a href="https://github.com/strefethen/arazzo-cli" class="hover:text-ink transition-colors">GitHub</a>

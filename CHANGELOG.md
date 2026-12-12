@@ -7,10 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+## [0.13.0] - 2026-12-12
 
-- **MCP: a client flooding tool calls can no longer grow the queue past `--max-pending-requests` or stop the next queued call from starting** — before it started a queued `tools/call`, the server read every message already waiting, with no limit, so a client that kept sending calls could queue them past the limit and keep the queued call from ever starting. The server now reads at most `--max-pending-requests` messages before starting it, and stops sooner when the queue is full.
-- **`generate` refuses an OpenAPI document nested more than 48 levels deep** — the CLI and the MCP `generate_workflow` and `describe_openapi` tools used to accept one, and parsing it could take several times the memory of a flat document of the same size. The deepest public API description measured is 21 levels.
+Select a workflow by file, catch empty test runs in CI, and stop invalid previews before they send requests.
+
+**Upgrade if** you maintain several workflow documents, run filtered tests, or let an MCP client execute workflows. Check scripts that pass extra tool arguments, malformed headers or overlapping output paths before upgrading.
+
+- **Choose the right workflow.** Use `arazzo-cli show get-origin --spec examples/httpbin-get.arazzo.yaml` or pass the exact `file` returned by MCP `list_workflows`.
+- **Catch empty test runs.** Add `--require-tests` to fail when no test cases ran across all selected suites.
+- **Protect local files.** The CLI checks artifact destinations against inputs and one another before execution.
+
+### CLI
+
+- `show --spec <path>` inspects one document without scanning a directory. Use either `--spec` or `--dir`.
+- `test --require-tests` returns exit code 1 for an otherwise successful zero-case run. JSON reports `TEST_NO_CASES`. TAP and JUnit write a diagnostic to stderr and leave stdout empty. Existing suite errors take precedence. Without the flag, empty selections still succeed.
+- `run` and `test` split each `--header` at the first colon or equals sign, preserving URLs and other separators in values. Malformed flags now stop execution without echoing the supplied value.
+- Help now describes Arazzo 1.0 and 1.1 support, validation strictness, OpenAPI 3.0.x generation, schema discovery and the limits of replaying redacted or truncated traces.
+
+### Workflow Engine
+
+- `run --step` now reports `RUNTIME_ITERATION_LIMIT_EXCEEDED` when a loop exhausts the step budget, including with `--no-deps`. It previously returned success.
+- Suite planning tracks ready workflows in document order. Replay moves recorded requests into per-step queues and preserves retry order.
+- The debug adapter rejects a non-boolean `dryRun` or a misplaced `dry_run`. Omission still means live execution. The VS Code extension source adds a preview configuration. This CLI release does not publish a VSIX.
+
+### MCP Server
+
+- `describe_workflow` and `run_workflow` accept an optional `file` label from `list_workflows`. The label selects an already loaded document. An unknown label or an ambiguous workflow ID fails.
+- `run_workflow` rejects unknown arguments, non-object `inputs` and non-boolean `dry_run` or `parallel` values before dispatch. Send `"dry_run": true` for a preview. Omitting it still requests live execution.
+- The dispatcher enforces `--max-pending-requests` between tool calls, so a continuous stream of requests cannot grow the queue past its limit or indefinitely delay the next queued call.
+
+### Security
+
+- `--trace`, `--export-run` and `--output-file` reject conflicting destinations and aliases of known input files. `generate --output` also protects its source document.
+- Trace and export writes use private temporary files and atomic replacement. On Unix, new trace files now use mode `0600`, like exports. Check permissions if another account reads your traces.
+- `generate` and the MCP `generate_workflow` and `describe_openapi` tools reject OpenAPI documents nested more than 48 levels deep to limit memory use during typed parsing.
+
+### Quality
+
+- The debugger avoids collecting a second event history. The generator releases its preliminary document before typed parsing.
+- Release builds check an offline request plan on each platform and verify the exact three nonempty binaries before publication.
 
 ## [0.12.0] - 2026-12-07
 
