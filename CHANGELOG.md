@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Call an HTTP endpoint that has no OpenAPI description, alone or beside documented operations.
+
+**Upgrade if** a workflow needs an endpoint you have no description for. Check any document that already carries an `x-operation` key: arazzo-cli now acts on it.
+
+- **Raw HTTP steps.** Give a step `x-operation` with a `method` and a `url`. Parameters, bodies, criteria, outputs, retries, traces and replay work as on any other step.
+- **Follow a returned URL.** The `url` can be an earlier step's output.
+- **No description needed.** A document whose operation steps are all raw can omit `sourceDescriptions`. `validate` warns, and `--strict` fails.
+- **Know where credentials go.** A `--header` (`-H`) header is sent to every host in the run, including one a response names. Read "Extension: `x-operation`" in the README first.
+
+### Added
+
+- `x-operation` on a step, [Redocly's extension](https://redocly.com/docs/respect/extensions/x-operation) for a raw HTTP request. It is not part of Arazzo, and documents that use it are not portable.
+- `RUNTIME_INVALID_X_OPERATION`: the step's `x-operation` is malformed, or its `url` did not resolve to an absolute `http` or `https` URL. No request is sent.
+- `show`, `steps` and MCP `describe_workflow` report the method and url of a raw step.
+
+### Changed
+
+- A step with `operationId`, `operationPath`, `channelPath` or `workflowId` beside an `x-operation` key no longer loads. The key was previously ignored.
+
 ## [0.13.0] - 2026-12-12
 
 Select a workflow by file, catch empty test runs in CI, and stop invalid previews before they send requests.

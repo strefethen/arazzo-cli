@@ -113,6 +113,15 @@ array normalization is a repository choice, not spec text.
 not Arazzo: it reads a response the media-type table calls bytes as text in
 the named charset.
 
+`x-operation` on a Step is Redocly's Specification Extension, not Arazzo: a raw
+HTTP request, `method` and `url`, with no OpenAPI description.
+`arazzo-spec/src/x_operation.rs` is its one classifier — runtime, validate and
+presentation must not each parse it. A document whose operation steps are all
+raw may omit `sourceDescriptions` with a warning. That is an accepted departure
+from the spec (decision D7), recorded in the 2026-12-21 addendum of the
+[conformance audit](plans/assessments/arazzo-spec-conformance-audit.md); it is
+not precedent.
+
 ## Parameter serialization
 
 **Parameters serialize from the Arazzo value alone.** The runtime never reads

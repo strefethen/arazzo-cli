@@ -77,6 +77,7 @@ Operation targets use standard Arazzo syntax: an `operationId`, or a source-desc
 - [Expression Language](#expression-language)
   - [Specification Conformance: Extensions and Gaps](#specification-conformance-extensions-and-gaps)
   - [Extension: `x-response-charset`](#x-response-charset)
+  - [Extension: `x-operation`](#x-operation)
 - [How It Works](#how-it-works)
 - [Parallel Execution](#parallel-execution)
 - [Success Criteria](#success-criteria)
@@ -577,6 +578,64 @@ Without the field, the failure reason names the fix: "response body is bytes (ap
 | `nonTextualResponseBody` | warning | The step reads `$response.body` as text, does not set the field, and its operation declares only non-textual success responses. |
 
 `nonTextualResponseBody` looks at a criterion context or condition, a JSON Pointer into the body, `{}` interpolation and a Selector Object context, in the step's own `successCriteria`, `onSuccess` and `onFailure` criteria and outputs, and in the workflow-level `successActions` and `failureActions` that apply to the step (those whose `name` no step action shares). It reads the operation's `2XX` responses (`default` when there are none); a response with no `content` (such as `204`), a range such as `*/*`, or any textual type means no warning. A whole `$response.body` output is not a text read. Only local source descriptions are read; one that cannot be loaded, or an operation that cannot be resolved, produces no warning. `--strict` turns the warning into an error. The MCP `validate_spec` tool runs the same check on a valid document and reads source descriptions under the server's file policy and document size limit, so a source outside the allowed roots or over the limit produces no warning.
+
+<a id="x-operation"></a>
+### Extension: `x-operation`
+
+`x-operation` makes a step send a raw HTTP request, with no OpenAPI description of the endpoint. It is [Redocly's step extension](https://redocly.com/docs/respect/extensions/x-operation), not part of Arazzo, and other Arazzo tools may ignore or reject it. Its value is a mapping with exactly two fields, `method` and `url`.
+
+Raw steps mix with documented ones. Here the feed has no description and `submitScore` does:
+
+```yaml
+- stepId: fetchFeed
+  x-operation:
+    method: GET
+    url: https://feed.example.com/scores/{day}
+  parameters:
+    - name: day
+      in: path
+      value: $inputs.day
+  outputs:
+    score: $response.body#/score
+- stepId: submit
+  operationId: submitScore
+  requestBody:
+    contentType: application/json
+    payload:
+      score: $steps.fetchFeed.outputs.score
+```
+
+- **Method:** any HTTP method name, sent in uppercase.
+- **URL:** a literal, a string with `{$expr}` interpolation, a template whose `{name}` parts are filled by `in: path` parameters, or one whole expression such as `$steps.list.outputs.next`. It must resolve to an absolute `http` or `https` URL. A fragment is dropped.
+- **Parameters and body:** `parameters` and `requestBody` work as they do on any step that calls an operation. Every parameter needs `in`.
+- **One target:** a step with `x-operation` beside `operationId`, `operationPath`, `channelPath` or `workflowId` does not load.
+- **No source descriptions:** `sourceDescriptions` may be empty or absent when the document has a raw step and no `operationId`, `operationPath` or `channelPath` step. This departs from the specification, which requires at least one entry, so `validate` warns and `--strict` makes the warning an error.
+
+`validate` reports:
+
+| Diagnostic | Severity | When |
+|---|---|---|
+| `invalidStepTarget` | error | The value is not a mapping with exactly `method` and `url`, a field is not a non-empty string, the method is not a valid HTTP method name, or a literal url does not begin with `http://` or `https://`. |
+| `invalidExpression` | error | The url contains a malformed `{$…}` expression. |
+| `invalidAsyncStep` | error | The step also sets `action`. |
+| `missingRequiredField` | warning | A document whose operation steps are all raw has no `sourceDescriptions` entry. |
+
+`validate` checks the scheme only of a literal url: one with no `{` that does not start with `$`. Any other url, including text that starts with `$` but is not an expression, is judged when the step runs. If it does not resolve to a string holding an absolute `http` or `https` URL, the step fails with `RUNTIME_INVALID_X_OPERATION` and no request is sent. An expression with no value fails with `RUNTIME_UNRESOLVED_REQUEST_VALUE`, as in any request value.
+
+**Before you use it:**
+
+- **Credentials go to every host.** A header given with `--header` (`-H`) is sent to every host in the run. A workflow-level `in: header` parameter is sent with every step of its workflow in the same way. When a url comes from a response, that response chooses a host that receives the header. The rule that strips `Authorization` and `Cookie` when a redirect changes host does not apply, because a followed url is a new request.
+- **A response can choose the destination.** A url taken from a response can name any address the machine can reach, including `localhost`, a private network or a cloud metadata address. arazzo-cli does not restrict which hosts a workflow contacts.
+- **Returned URLs can be logged.** A URL returned by a step, signature included, can appear in traces, verbose output, and transport-failure and redirect-refusal messages. Where it is printed as a request URL, only user info and the values of query parameters with secret-looking names, such as `token`, are masked; `sig` is not one. A trace also records the response body and step output that held the URL, and a URL inside a JSON value is not masked there at all. When an `in: querystring` parameter meets a url that already has a query, the refusal message prints that query unmasked.
+- **Interpolated values are not encoded.** An input or response value placed in the url can change its host, path or query, and a `#` in it drops the rest of the url. Only `in: path` values are encoded and checked.
+- **Templates in returned URLs are filled.** A `{name}` inside a returned URL is replaced when a path parameter of that name is in effect, workflow-level ones included.
+- **The document is not portable Arazzo.**
+
+**Dry run:** a url that is one whole reference to a value from a skipped response, such as `$steps.list.outputs.next`, previews as an `<unresolved:…>` marker with a warning. A url that reaches such a value through a JSON Pointer or interpolation previews with the simulated value in its place, usually `null`, or as an empty url when the whole url is a pointer expression. It gets no unresolved warning; a pointer that does not resolve gets the same warning it gets in a parameter value. A url relayed through another step's `$url` or `$request` output is judged as if it were real, so it can fail the dry run where the live run succeeds.
+
+**Redaction:** `steps`, `show` and the MCP `describe_workflow` tool print the url as written, with user info and secret-named query values masked up to the first `#`. A JSON Pointer contains a `#`, so `https://a.test/{$steps.a.outputs.x#/p}?token=abc` is printed with `abc` visible. Keep secrets out of the authored url.
+
+**Differences from Redocly Respect:** a trailing slash in the url is kept, path values are percent-encoded, the method is always sent in uppercase, and a document whose operation steps are all raw runs here without `sourceDescriptions` but is rejected by Respect.
 
 ## How It Works
 
