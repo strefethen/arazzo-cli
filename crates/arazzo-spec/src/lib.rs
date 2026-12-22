@@ -14,6 +14,7 @@ mod selector_admission;
 mod source_reference;
 mod step_expression;
 mod workflow_dependency;
+mod x_operation;
 mod yaml_admission;
 
 pub use effective_step::{
@@ -31,6 +32,9 @@ pub use step_expression::{
     StepValuePathSegment,
 };
 pub use workflow_dependency::{classify_workflow_dependency, WorkflowDependency};
+pub use x_operation::{
+    classify_x_operation, has_http_scheme, MalformedXOperation, XOperation, X_OPERATION_EXTENSION,
+};
 pub use yaml_admission::{
     parse_yaml_typed, parse_yaml_value, yaml_byte_budget, yaml_node_budget, YamlAdmissionError,
 };
@@ -392,6 +396,7 @@ pub enum StepTarget {
     OperationPath(String),
     ChannelPath(String),
     WorkflowId(String),
+    XOperation(serde_yaml_ng::Value),
 }
 
 /// Message-flow intent for an AsyncAPI step.
@@ -485,6 +490,7 @@ struct StepSerde {
 
 impl Serialize for Step {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut extensions = self.extensions.clone();
         let (operation_id, operation_path, channel_path, workflow_id) = match &self.target {
             Some(StepTarget::OperationId(v)) => {
                 (v.clone(), String::new(), String::new(), String::new())
@@ -497,6 +503,10 @@ impl Serialize for Step {
             }
             Some(StepTarget::WorkflowId(v)) => {
                 (String::new(), String::new(), String::new(), v.clone())
+            }
+            Some(StepTarget::XOperation(v)) => {
+                extensions.insert(X_OPERATION_EXTENSION.to_owned(), v.clone());
+                (String::new(), String::new(), String::new(), String::new())
             }
             None => (String::new(), String::new(), String::new(), String::new()),
         };
@@ -517,7 +527,7 @@ impl Serialize for Step {
             on_success: self.on_success.clone(),
             on_failure: self.on_failure.clone(),
             outputs: self.outputs.clone(),
-            extensions: self.extensions.clone(),
+            extensions,
         }
         .serialize(serializer)
     }
@@ -525,7 +535,8 @@ impl Serialize for Step {
 
 impl<'de> Deserialize<'de> for Step {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = StepSerde::deserialize(deserializer)?;
+        let mut raw = StepSerde::deserialize(deserializer)?;
+        let x_operation = raw.extensions.remove(X_OPERATION_EXTENSION);
         let has_operation_id = !raw.operation_id.is_empty();
         let has_operation_path = !raw.operation_path.is_empty();
         let has_channel_path = !raw.channel_path.is_empty();
@@ -535,6 +546,11 @@ impl<'de> Deserialize<'de> for Step {
             + usize::from(has_channel_path)
             + usize::from(has_workflow_id);
 
+        if x_operation.is_some() && target_count > 0 {
+            return Err(serde::de::Error::custom(
+                "step must not combine x-operation with operationId, operationPath, channelPath, or workflowId",
+            ));
+        }
         if target_count > 1 {
             return Err(serde::de::Error::custom(
                 "step must specify exactly one of operationId, operationPath, channelPath, or workflowId",
@@ -550,7 +566,7 @@ impl<'de> Deserialize<'de> for Step {
         } else if has_operation_id {
             Some(StepTarget::OperationId(raw.operation_id))
         } else {
-            None
+            x_operation.map(StepTarget::XOperation)
         };
         Ok(Step {
             step_id: raw.step_id,

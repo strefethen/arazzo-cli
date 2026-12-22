@@ -4,7 +4,9 @@ use arazzo_runtime::{
     redact_dry_run_request, redact_url, DryRunRequest, TraceStepRecord, TransportWarning,
     WorkflowOutputWarning,
 };
-use arazzo_spec::{presented_method_and_target, ArazzoSpec, Step, StepTarget, Workflow};
+use arazzo_spec::{
+    classify_x_operation, presented_method_and_target, ArazzoSpec, Step, StepTarget, Workflow,
+};
 use arazzo_validate::{Diagnostic, Error as ValidateError};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -869,6 +871,18 @@ fn parse_step_target(step: &Step) -> ParsedStepTarget {
             referenced_workflow: Some(id.clone()),
             ..ParsedStepTarget::default()
         },
+        Some(StepTarget::XOperation(value)) => match classify_x_operation(value) {
+            Ok(operation) => {
+                let mut url = operation.url.to_string();
+                redact_url(&mut url);
+                ParsedStepTarget {
+                    method: Some(operation.method),
+                    url: Some(url),
+                    ..ParsedStepTarget::default()
+                }
+            }
+            Err(_) => ParsedStepTarget::default(),
+        },
         None => ParsedStepTarget::default(),
     }
 }
@@ -985,5 +999,33 @@ mod tests {
         let info = build_step_info(&step("POST {petstore}./pets", false), 0);
         assert_eq!(info.method, None);
         assert_eq!(info.url.as_deref(), Some("POST {petstore}./pets"));
+    }
+
+    #[test]
+    fn x_operation_step_shows_its_method_and_redacted_url() {
+        let x_operation_step = |value: &str| -> Step {
+            serde_json::from_str(&format!(r#"{{"stepId":"s","x-operation":{value}}}"#))
+                .unwrap_or_else(|err| panic!("{value}: {err}"))
+        };
+
+        let raw = x_operation_step(
+            r#"{"method":"post","url":"https://user:pass@a.test/{id}?api_key={$inputs.key}&page=2"}"#,
+        );
+        let url = "https://[REDACTED]@a.test/{id}?api_key=[REDACTED]&page=2";
+        let info = build_step_info(&raw, 0);
+        assert_eq!(info.method.as_deref(), Some("POST"));
+        assert_eq!(info.url.as_deref(), Some(url));
+        assert_eq!(info.operation_id, None);
+        let summary = build_step_summary(&raw);
+        assert_eq!(summary.method.as_deref(), Some("POST"));
+        assert_eq!(summary.url.as_deref(), Some(url));
+
+        for value in ["null", r#"{"method":"GET","url":""}"#] {
+            let malformed = x_operation_step(value);
+            let info = build_step_info(&malformed, 0);
+            assert_eq!((info.method, info.url), (None, None), "{value}");
+            let summary = build_step_summary(&malformed);
+            assert_eq!((summary.method, summary.url), (None, None), "{value}");
+        }
     }
 }

@@ -167,6 +167,44 @@ workflows:
     }
 
     #[test]
+    fn x_operation_step_still_has_no_accepted_target() {
+        for value in [
+            "{method: GET, url: 'https://feed.example.com/latest'}",
+            "~",
+            "GET",
+        ] {
+            let mut spec = valid_spec();
+            spec.workflows[0].steps[0] =
+                serde_yaml_ng::from_str(&format!("stepId: s1\nx-operation: {value}\n"))
+                    .unwrap_or_else(|error| panic!("{value}: {error}"));
+            assert!(matches!(
+                spec.workflows[0].steps[0].target,
+                Some(StepTarget::XOperation(_))
+            ));
+
+            let errors = expect_validation_errors(validate(&spec));
+            assert_eq!(errors.len(), 1, "{value}: {errors:?}");
+            assert_eq!(errors[0].kind, ValidationErrorKind::InvalidStepTarget);
+            assert!(errors[0]
+                .message
+                .ends_with("must have operationId, operationPath, channelPath, or workflowId"));
+
+            spec.workflows[0].steps[0].parameters = vec![arazzo_spec::Parameter {
+                name: "q".to_string(),
+                value: serde_yaml_ng::Value::String("rust".to_string()).into(),
+                ..arazzo_spec::Parameter::default()
+            }];
+            let errors = expect_validation_errors(validate(&spec));
+            assert!(
+                errors.iter().any(|error| error
+                    .message
+                    .ends_with(".in is required when the Step targets an operation")),
+                "{value}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
     fn parse_bytes_param_invalid_in() {
         let yaml = r#"arazzo: "1.0.0"
 info:

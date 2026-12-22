@@ -74,7 +74,7 @@ pub(crate) fn validate_effective_parameter_context(
                 );
             }
         }
-        StepTarget::OperationId(_) | StepTarget::OperationPath(_) => {
+        StepTarget::OperationId(_) | StepTarget::OperationPath(_) | StepTarget::XOperation(_) => {
             for parameter in parameters {
                 if parameter.parameter.in_.is_none() {
                     push_parameter_context_diagnostic(

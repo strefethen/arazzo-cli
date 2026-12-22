@@ -15,7 +15,7 @@ pub(crate) fn check(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     match &step.target {
-        None => diagnostics.push(Diagnostic {
+        None | Some(StepTarget::XOperation(_)) => diagnostics.push(Diagnostic {
             severity: Severity::Error,
             kind: ValidationErrorKind::InvalidStepTarget,
             path: step_path.to_owned(),

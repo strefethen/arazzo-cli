@@ -4,10 +4,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use arazzo_runtime::{
-    redact_text_patterns, redact_url_components, redacted_dry_run_request, ClientConfig,
-    EngineBuilder, ExecutionCancellation, ExecutionResult, MessageTransportOptions, Secret,
+    redact_text_patterns, redact_url, redact_url_components, redacted_dry_run_request,
+    ClientConfig, EngineBuilder, ExecutionCancellation, ExecutionResult, MessageTransportOptions,
+    Secret,
 };
-use arazzo_spec::{presented_method_and_target, ArazzoSpec, Step, StepTarget, Workflow};
+use arazzo_spec::{
+    classify_x_operation, presented_method_and_target, ArazzoSpec, Step, StepTarget, Workflow,
+};
 use serde_json::{json, Value};
 
 use crate::limits::{self, CappedText};
@@ -200,6 +203,18 @@ fn parse_step_target(step: &Step) -> ParsedStepTarget {
         Some(StepTarget::WorkflowId(id)) => ParsedStepTarget {
             referenced_workflow: Some(id.clone()),
             ..ParsedStepTarget::default()
+        },
+        Some(StepTarget::XOperation(value)) => match classify_x_operation(value) {
+            Ok(operation) => {
+                let mut url = operation.url.to_string();
+                redact_url(&mut url);
+                ParsedStepTarget {
+                    method: Some(operation.method),
+                    url: Some(url),
+                    ..ParsedStepTarget::default()
+                }
+            }
+            Err(_) => ParsedStepTarget::default(),
         },
         None => ParsedStepTarget::default(),
     }
@@ -731,6 +746,39 @@ workflows:
             source_routed.get("url").and_then(serde_json::Value::as_str),
             Some("POST {petstore}./pets")
         );
+    }
+
+    #[test]
+    fn x_operation_step_summary_has_its_method_and_redacted_url() {
+        let summary_of = |value: &str| {
+            let step: arazzo_spec::Step =
+                serde_json::from_str(&format!(r#"{{"stepId":"s","x-operation":{value}}}"#))
+                    .unwrap_or_else(|err| panic!("{value}: {err}"));
+            build_step_summary(&step)
+        };
+
+        let summary = summary_of(
+            r#"{"method":"post","url":"https://user:pass@a.test/{id}?api_key={$inputs.key}&page=2"}"#,
+        );
+        assert_eq!(summary["method"], "POST");
+        assert_eq!(
+            summary["url"],
+            "https://[REDACTED]@a.test/{id}?api_key=[REDACTED]&page=2"
+        );
+
+        for value in ["null", r#"{"method":"GET","url":""}"#] {
+            let summary = summary_of(value);
+            assert_eq!(
+                summary.get("method"),
+                Some(&serde_json::Value::Null),
+                "{value}"
+            );
+            assert_eq!(
+                summary.get("url"),
+                Some(&serde_json::Value::Null),
+                "{value}"
+            );
+        }
     }
 
     #[test]

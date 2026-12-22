@@ -234,7 +234,7 @@ fn is_ows(ch: char) -> bool {
     ch == ' ' || ch == '\t'
 }
 
-fn is_token(text: &str) -> bool {
+pub(crate) fn is_token(text: &str) -> bool {
     !text.is_empty() && text.chars().all(is_tchar)
 }
 

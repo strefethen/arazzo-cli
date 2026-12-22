@@ -193,6 +193,7 @@ impl Context {
             Some(StepTarget::WorkflowId(target)) => {
                 ("?".to_string(), format!("workflowId {target:?}"))
             }
+            Some(StepTarget::XOperation(_)) => ("?".to_string(), "target x-operation".to_string()),
             None => ("?".to_string(), "no target".to_string()),
         };
         Self {
@@ -416,7 +417,10 @@ pub(crate) fn project_receive_target(
         Some(StepTarget::OperationId(target)) => {
             resolve_operation(spec, step, target, retrieval_dir, &early)?
         }
-        Some(StepTarget::OperationPath(_)) | Some(StepTarget::WorkflowId(_)) | None => {
+        Some(StepTarget::OperationPath(_))
+        | Some(StepTarget::WorkflowId(_))
+        | Some(StepTarget::XOperation(_))
+        | None => {
             return Err(early.config(format!(
                 "step \"{}\": an AsyncAPI receive step needs channelPath or a source-qualified \
                  operationId",
