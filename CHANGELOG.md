@@ -14,7 +14,7 @@ Call an HTTP endpoint that has no OpenAPI description, alone or beside documente
 - **Raw HTTP steps.** Give a step `x-operation` with a `method` and a `url`. Parameters, bodies, criteria, outputs, retries, traces and replay work as on any other step.
 - **Follow a returned URL.** The `url` can be an earlier step's output.
 - **No description needed.** A document whose operation steps are all raw can omit `sourceDescriptions`. `validate` warns, and `--strict` fails.
-- **A returned url does not get your credentials.** A raw step sends `--header` (`-H`) headers only when literal url text or a workflow input names the request's scheme, host and port. To send a header to a url a response returned, declare an `in: header` parameter on the step.
+- **A returned url does not get your `--header` values.** A raw step sends `--header` (`-H`) headers only when literal url text or a workflow input names the request's scheme, host and port. To send a header to a url a response returned, declare an `in: header` parameter on the step.
 
 ### Added
 
