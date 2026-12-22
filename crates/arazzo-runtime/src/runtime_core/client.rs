@@ -277,6 +277,11 @@ struct TransportState {
     used_insecure_entries: Arc<Mutex<BTreeSet<String>>>,
     /// Hosts already warned about credentialed cleartext requests.
     warned_cleartext_hosts: Arc<Mutex<BTreeSet<String>>>,
+    warned_withheld_hosts: Arc<Mutex<BTreeSet<String>>>,
+}
+
+fn is_user_agent(name: &str) -> bool {
+    name.eq_ignore_ascii_case("user-agent")
 }
 
 fn lock_recovering<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -396,6 +401,17 @@ impl HttpClient {
         &self.default_headers
     }
 
+    pub(super) fn withheld_default_header_names(&self) -> impl Iterator<Item = &str> {
+        self.default_headers
+            .keys()
+            .map(String::as_str)
+            .filter(|name| !is_user_agent(name))
+    }
+
+    pub(super) fn note_withheld_warned(&self, host: &str) -> bool {
+        lock_recovering(&self.transport_state.warned_withheld_hosts).insert(host.to_string())
+    }
+
     /// Records the first credentialed-cleartext warning per host;
     /// returns `false` when the host was already warned this run.
     pub(super) fn note_cleartext_warned(&self, host: &str) -> bool {
@@ -496,7 +512,11 @@ impl HttpClient {
         // `HeaderMap::insert` keyed by `HeaderName` does both the
         // case-insensitive match and the replacement.
         let mut current_headers = reqwest::header::HeaderMap::new();
-        for (k, v) in self.default_headers.iter().chain(cfg.headers.iter()) {
+        let default_headers = self
+            .default_headers
+            .iter()
+            .filter(|(name, _)| !cfg.withhold_default_headers || is_user_agent(name));
+        for (k, v) in default_headers.chain(cfg.headers.iter()) {
             let name = reqwest::header::HeaderName::from_bytes(k.as_bytes()).map_err(|err| {
                 RuntimeError::new(
                     RuntimeErrorKind::HttpRequest,
@@ -821,6 +841,7 @@ pub struct RequestConfig {
     pub method: String,
     pub url: String,
     pub headers: BTreeMap<String, String>,
+    pub withhold_default_headers: bool,
     pub body: Option<Vec<u8>>,
     pub response_charset: Option<Result<String, arazzo_spec::media_type::UnusableResponseCharset>>,
 }

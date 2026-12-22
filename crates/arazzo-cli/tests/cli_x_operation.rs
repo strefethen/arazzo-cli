@@ -384,6 +384,54 @@ fn a_live_run_follows_the_returned_url_and_feeds_the_documented_operation() {
 }
 
 #[test]
+fn a_header_flag_reaches_the_named_origins_and_not_the_followed_url() {
+    let (api, feed) = (Origin::start(), Origin::start());
+    let output = mixed(&api, &feed).cli(&[
+        "run",
+        "flow.arazzo.json",
+        "publish",
+        "--header",
+        "Authorization: Bearer canary",
+        "--expr-diagnostics",
+        "error",
+    ]);
+    assert!(output.status.success(), "{output:?}");
+
+    let fetched = feed.requests();
+    assert_eq!(
+        feed.lines(),
+        [format!("GET {FEED_TARGET}"), format!("GET {NEXT_TARGET}")]
+    );
+    assert_eq!(fetched[0].header("Authorization"), Some("Bearer canary"));
+    assert_eq!(fetched[1].header("Authorization"), None);
+    assert_eq!(fetched[1].header("User-Agent"), Some("arazzo-cli/0.1"));
+    let submitted = api.requests();
+    assert_eq!(submitted.len(), 1, "{submitted:?}");
+    assert_eq!(submitted[0].header("Authorization"), Some("Bearer canary"));
+
+    let message = "default headers (\"Authorization\") not sent to \"127.0.0.1\": step \
+                   \"followNext\" does not name that host in literal url text or an input of the \
+                   top-level workflow; declare an in: header parameter on the step to send one";
+    let result = stdout_json(&output);
+    assert_eq!(
+        result["transportWarnings"],
+        json!([{
+            "kind": "defaultHeadersWithheld",
+            "hosts": ["127.0.0.1"],
+            "message": message
+        }]),
+        "{result}"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        stderr.matches(&format!("warning: {message}")).count(),
+        1,
+        "{stderr}"
+    );
+    assert!(!stderr.contains("canary"), "{stderr}");
+}
+
+#[test]
 fn a_raw_only_document_validates_with_one_warning_that_strict_promotes() {
     let server = Origin::start();
     let workspace = raw_only(&server);

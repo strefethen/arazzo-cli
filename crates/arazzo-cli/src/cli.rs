@@ -95,7 +95,8 @@ pub enum Commands {
         )]
         execution_timeout: Duration,
 
-        /// Custom HTTP header for every request, as 'Name: value' or Name=value. Repeatable.
+        /// Custom HTTP header, as 'Name: value' or Name=value. Repeatable. An x-operation step
+        /// sends it only to a host its url names.
         #[arg(short = 'H', long = "header")]
         header: Vec<String>,
 

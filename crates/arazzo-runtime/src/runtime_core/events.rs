@@ -374,6 +374,8 @@ pub enum TransportWarningKind {
     InsecureAllHosts,
     /// Authorization/Cookie sent over non-loopback cleartext http.
     CleartextCredentials,
+    /// Default headers left out of a raw step's request to a host its url does not name.
+    DefaultHeadersWithheld,
     /// Configured insecure exceptions no request targeted.
     UnusedInsecureHosts,
 }

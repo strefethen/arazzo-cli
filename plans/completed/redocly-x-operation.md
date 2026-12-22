@@ -584,4 +584,8 @@ owners,
 parameter on a url that already carries a query now names the query’s
 parameters and prints none of its values
 ([ac-37235](https://tkt.stevetrefethen.com/docs/ac-tickets/ac-37235)), so
-that clause of the second accepted risk no longer holds.
+that clause of the second accepted risk no longer holds. Steve’s decision of
+the same date narrowed D4: a raw step sends the client’s default headers,
+`User-Agent` aside, only to an origin named by literal url text or by an
+input of the workflow the caller ran
+([ac-12bb0](https://tkt.stevetrefethen.com/docs/ac-tickets/ac-12bb0)).

@@ -128,7 +128,7 @@ Specs may be YAML or JSON. `catalog` and `show` inspect `.yaml`, `.yml`, and `.j
 - `--input-json key=<json>` — JSON-typed input (repeatable)
 - `--input-file name=<path>` — bytes input read from a file, for an input whose schema declares no `type`; send it whole with `payload: $inputs.<name>` under an explicit non-JSON `contentType` (repeatable)
 - `--max-input-file-size <bytes>` — size limit for one `--input-file`, enforced while reading (default `10485760` = 10 MiB)
-- `--header Name=value` or `--header "Name: value"` applies a header to all requests. Repeat the flag for more headers. Invalid headers stop the command before execution.
+- `--header Name=value` or `--header "Name: value"` applies a header to all requests, except a [raw step's](#x-operation) request to a host its url does not name. Repeat the flag for more headers. Invalid headers stop the command before execution.
 - `--step <step-id>` — execute a single step (auto-resolves upstream dependencies)
 - `--no-deps` — skip dependency resolution when using `--step` (isolated execution)
 - `--strict-inputs` — make input validation errors fatal (missing required fields, type mismatches, property enum assertions)
@@ -624,7 +624,7 @@ Raw steps mix with documented ones. Here the feed has no description and `submit
 
 **Before you use it:**
 
-- **Credentials go to every host.** A header given with `--header` (`-H`) is sent to every host in the run. A workflow-level `in: header` parameter is sent with every step of its workflow in the same way. When a url comes from a response, that response chooses a host that receives the header. The rule that strips `Authorization` and `Cookie` when a redirect changes host does not apply, because a followed url is a new request.
+- **A returned url does not get your `--header` values.** A raw step sends the headers given with `--header` (`-H`) only when the request's scheme, host and port are named by literal text in the url or by a workflow input. A url taken from a response gets none of them except `User-Agent`, even when it points back at the same API, and the run prints a warning. To send a header there, declare an `in: header` parameter on the step. Inside a workflow called by another workflow, only literal text counts. A workflow-level `in: header` parameter is still sent with every step of its workflow. Redirects are not covered: a redirect from a host you name carries the headers on, except `Authorization` and `Cookie` when the host or port changes.
 - **A response can choose the destination.** A url taken from a response can name any address the machine can reach, including `localhost`, a private network or a cloud metadata address. arazzo-cli does not restrict which hosts a workflow contacts.
 - **Returned URLs can be logged.** A URL returned by a step, signature included, can appear in traces, verbose output, and transport-failure and redirect-refusal messages. Where it is printed as a request URL, only user info and the values of query parameters with secret-looking names, such as `token`, are masked; `sig` is not one. A trace also records the response body and step output that held the URL, and a URL inside a JSON value is not masked there at all.
 - **Interpolated values are not encoded.** An input or response value placed in the url can change its host, path or query, and a `#` in it drops the rest of the url. Only `in: path` values are encoded and checked.

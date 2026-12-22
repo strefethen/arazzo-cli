@@ -96,6 +96,7 @@ mod tests {
                 ("Authorization".into(), "Bearer actual-secret".into()),
                 ("ordinary-actual-name".into(), "actual-header-canary".into()),
             ]),
+            withhold_default_headers: false,
             body: Some(b"ignored wire bytes".to_vec()),
             response_charset: None,
         }

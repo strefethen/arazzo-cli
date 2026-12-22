@@ -40,7 +40,12 @@ impl Engine {
             || prep
                 .headers
                 .keys()
-                .chain(client.default_headers().keys())
+                .chain(
+                    client
+                        .default_headers()
+                        .keys()
+                        .filter(|_| !prep.withhold_default_headers),
+                )
                 .any(|name| {
                     name.eq_ignore_ascii_case("authorization")
                         || name.eq_ignore_ascii_case("cookie")
@@ -118,7 +123,7 @@ impl Engine {
         step: &Step,
         vars: &VarStore,
     ) -> Result<PreparedRequest, RuntimeError> {
-        self.prepare_http_request_for_workflow("test", step, vars)
+        self.prepare_http_request_for_workflow("test", step, vars, 0)
     }
 
     fn prepare_http_request_for_workflow(
@@ -126,6 +131,7 @@ impl Engine {
         workflow_id: &str,
         step: &Step,
         vars: &VarStore,
+        depth: usize,
     ) -> Result<PreparedRequest, RuntimeError> {
         if matches!(&step.target, Some(StepTarget::ChannelPath(_))) || step.action.is_some() {
             return Err(RuntimeError::new(
@@ -158,8 +164,14 @@ impl Engine {
         } else {
             admission
         };
-        let template =
-            x_operation_target::request_template(step, &resolved.path, vars, &eval, &admission)?;
+        let template = x_operation_target::request_template(
+            step,
+            &resolved.path,
+            vars,
+            &eval,
+            &admission,
+            depth,
+        )?;
         let (url_result, projected_url) = self.build_url_with_evaluator(
             &template.to_send,
             &template.to_show,
@@ -168,7 +180,7 @@ impl Engine {
             &eval,
             &admission,
         )?;
-        template.admit(&url_result.url)?;
+        let withhold_default_headers = template.admit(&url_result.url)?;
 
         let mut prep_warnings = template.warnings;
         prep_warnings.extend(url_result.warnings.iter().cloned());
@@ -259,6 +271,7 @@ impl Engine {
             method,
             url_result,
             headers,
+            withhold_default_headers,
             body,
             logical,
             trace_request,
@@ -276,7 +289,7 @@ impl Engine {
         depth: usize,
     ) -> Result<StepExecution, RuntimeError> {
         exec_ctx.check_cancelled()?;
-        let prep = self.prepare_http_request_for_workflow(workflow_id, step, vars)?;
+        let prep = self.prepare_http_request_for_workflow(workflow_id, step, vars, depth)?;
 
         if self.inner.dry_run_mode {
             self.emit_observer_event(
@@ -310,6 +323,13 @@ impl Engine {
         .await;
 
         self.warn_cleartext_credentials(exec_ctx, &prep).await;
+        x_operation_target::warn_withheld_default_headers(
+            &self.inner.client,
+            exec_ctx,
+            &step.step_id,
+            &prep,
+        )
+        .await;
 
         self.emit_observer_event(
             exec_ctx,
@@ -332,6 +352,7 @@ impl Engine {
                     method: prep.method.clone(),
                     url: prep.url_result.url.clone(),
                     headers: prep.headers.clone(),
+                    withhold_default_headers: prep.withhold_default_headers,
                     body: prep.body.clone(),
                     response_charset: arazzo_spec::media_type::response_charset(step).map(
                         |value| {
@@ -924,6 +945,7 @@ pub(crate) struct PreparedRequest {
     pub method: String,
     pub url_result: UrlBuildResult,
     pub headers: BTreeMap<String, String>,
+    pub withhold_default_headers: bool,
     pub body: Option<Vec<u8>>,
     pub logical: request_body::LogicalBody,
     pub trace_request: TraceRequest,

@@ -145,6 +145,11 @@
           "const": "cleartextCredentials"
         },
         {
+          "description": "Default headers left out of a raw step's request to a host its url does not name.",
+          "type": "string",
+          "const": "defaultHeadersWithheld"
+        },
+        {
           "description": "Configured insecure exceptions no request targeted.",
           "type": "string",
           "const": "unusedInsecureHosts"

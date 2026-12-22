@@ -120,7 +120,9 @@ presentation must not each parse it. A document whose operation steps are all
 raw may omit `sourceDescriptions` with a warning. That is an accepted departure
 from the spec (decision D7), recorded in the 2026-12-21 addendum of the
 [conformance audit](plans/assessments/arazzo-spec-conformance-audit.md); it is
-not precedent.
+not precedent. A raw step sends the client's default headers only to an origin
+named by literal url text or a depth-0 workflow input; the runtime's
+`x_operation_target.rs` owns that rule.
 
 ## Parameter serialization
 

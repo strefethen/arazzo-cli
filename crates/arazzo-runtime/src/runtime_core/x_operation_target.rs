@@ -1,6 +1,10 @@
+use arazzo_expr::{
+    classify_value_string, ParsedRuntimeExpression, RuntimeExpressionNamespace, ValueStringSyntax,
+};
 use arazzo_spec::{authored_x_operation_url, classify_x_operation, has_http_scheme};
 use serde_yaml_ng::Value as Yaml;
 
+use super::engine_http::PreparedRequest;
 use super::operation_target::ResolvedOperation;
 use super::request_admission::RequestAdmission;
 use super::*;
@@ -12,6 +16,12 @@ pub(super) struct RequestTemplate {
     pub(super) to_show: String,
     pub(super) warnings: Vec<String>,
     judged: Option<AuthoredUrl>,
+    default_headers: DefaultHeaderReach,
+}
+
+enum DefaultHeaderReach {
+    EveryOrigin,
+    NamedOrigin(Option<url_crate::Origin>),
 }
 
 struct AuthoredUrl {
@@ -64,6 +74,7 @@ pub(super) fn request_template(
     vars: &VarStore,
     eval: &ExpressionEvaluator,
     admission: &RequestAdmission<'_>,
+    depth: usize,
 ) -> Result<RequestTemplate, RuntimeError> {
     if !matches!(&step.target, Some(StepTarget::XOperation(_))) {
         return Ok(RequestTemplate {
@@ -71,6 +82,7 @@ pub(super) fn request_template(
             to_show: path.to_owned(),
             warnings: Vec::new(),
             judged: None,
+            default_headers: DefaultHeaderReach::EveryOrigin,
         });
     }
 
@@ -105,7 +117,105 @@ pub(super) fn request_template(
             .map(|warning| format!("{URL_LOCATION}: {warning}"))
             .collect(),
         judged: (!awaits_skipped_response).then_some(authored),
+        default_headers: DefaultHeaderReach::NamedOrigin(named_origin(path, eval, depth)),
     })
+}
+
+fn named_origin(
+    authored: &str,
+    eval: &ExpressionEvaluator,
+    depth: usize,
+) -> Option<url_crate::Origin> {
+    let prefix = named_prefix(authored, eval, depth)?;
+    let before_path_parameter = prefix.split('{').next()?;
+    let url = url_crate::Url::parse(before_path_parameter).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.has_host()).then(|| url.origin())
+}
+
+fn named_prefix(authored: &str, eval: &ExpressionEvaluator, depth: usize) -> Option<String> {
+    match classify_value_string(authored).ok()? {
+        ValueStringSyntax::Literal(text) => Some(text.to_owned()),
+        ValueStringSyntax::Expression(expression) => caller_input(&expression, eval, depth),
+        ValueStringSyntax::Template(embedded) => {
+            let mut prefix = String::new();
+            let mut position = 0;
+            for expression in embedded {
+                let range = expression.full_range();
+                prefix.push_str(&authored[position..range.start]);
+                let Some(input) = caller_input(expression.expression(), eval, depth) else {
+                    return Some(prefix);
+                };
+                prefix.push_str(&input);
+                position = range.end;
+            }
+            prefix.push_str(&authored[position..]);
+            Some(prefix)
+        }
+    }
+}
+
+fn caller_input(
+    expression: &ParsedRuntimeExpression<'_>,
+    eval: &ExpressionEvaluator,
+    depth: usize,
+) -> Option<String> {
+    if depth > 0 || expression.namespace() != RuntimeExpressionNamespace::Inputs {
+        return None;
+    }
+    match eval.evaluate_resolved(expression.raw()) {
+        Ok(Some(Value::String(input))) => Some(input),
+        _ => None,
+    }
+}
+
+pub(super) async fn warn_withheld_default_headers(
+    client: &HttpClient,
+    exec_ctx: &ExecutionContext,
+    step_id: &str,
+    prep: &PreparedRequest,
+) {
+    if !prep.withhold_default_headers || !client.is_live() {
+        return;
+    }
+    let names: Vec<String> = client
+        .withheld_default_header_names()
+        .filter(|name| {
+            !prep
+                .headers
+                .keys()
+                .any(|declared| declared.eq_ignore_ascii_case(name))
+        })
+        .map(|name| format!("{name:?}"))
+        .collect();
+    if names.is_empty() {
+        return;
+    }
+    let Ok(url) = url_crate::Url::parse(&prep.url_result.url) else {
+        return;
+    };
+    let Some(host) = url.host_str() else {
+        return;
+    };
+    if !client.note_withheld_warned(host) {
+        return;
+    }
+    let warning = TransportWarning {
+        kind: TransportWarningKind::DefaultHeadersWithheld,
+        hosts: vec![host.to_string()],
+        message: format!(
+            "default headers ({}) not sent to \"{host}\": step \"{step_id}\" does not name that \
+             host in literal url text or an input of the top-level workflow; declare an in: \
+             header parameter on the step to send one",
+            names.join(", ")
+        ),
+    };
+    if client.transport_warnings_enabled() {
+        eprintln!("warning: {}", warning.message);
+    }
+    let _ = exec_ctx
+        .event_tx
+        .send(EngineEvent::TransportWarning(warning))
+        .await;
 }
 
 fn without_fragment(mut url: String) -> String {
@@ -116,10 +226,24 @@ fn without_fragment(mut url: String) -> String {
 }
 
 impl RequestTemplate {
-    pub(super) fn admit(&self, url: &str) -> Result<(), RuntimeError> {
-        let Some(authored) = &self.judged else {
-            return Ok(());
-        };
+    pub(super) fn admit(&self, url: &str) -> Result<bool, RuntimeError> {
+        if let Some(authored) = &self.judged {
+            Self::refuse_unrequestable(authored, url)?;
+        }
+        Ok(self.withholds_default_headers(url))
+    }
+
+    fn withholds_default_headers(&self, url: &str) -> bool {
+        match &self.default_headers {
+            DefaultHeaderReach::EveryOrigin => false,
+            DefaultHeaderReach::NamedOrigin(None) => true,
+            DefaultHeaderReach::NamedOrigin(Some(named)) => {
+                !url_crate::Url::parse(url).is_ok_and(|built| built.origin() == *named)
+            }
+        }
+    }
+
+    fn refuse_unrequestable(authored: &AuthoredUrl, url: &str) -> Result<(), RuntimeError> {
         if !has_http_scheme(url) {
             return Err(
                 authored.refusal("did not resolve to a URL that begins with http:// or https://")

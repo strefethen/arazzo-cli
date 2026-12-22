@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use arazzo_runtime::{
     ClientConfig, EngineBuilder, EngineEvent, MessageTransportOptions, RuntimeErrorKind,
-    TransportWarning, WorkflowInputs,
+    TransportWarning, TransportWarningKind, WorkflowInputs,
 };
 use arazzo_spec::{classify_workflow_dependency, ArazzoSpec, WorkflowDependency};
 use serde_json::Value;
@@ -95,14 +95,14 @@ pub async fn run_test_suite(specs: &[PathBuf], opts: &TestRunOptions) -> TestOut
     let mut bail = false;
     // Transport-trust bookkeeping across all suites: the engines stay
     // stderr-silent (`apply(.., false)`); this run aggregates their
-    // structured warnings, deduplicates cleartext warnings by host so
+    // structured warnings, deduplicates them by kind and host so
     // "once per host per run" holds across suites, and tracks which
     // insecure exceptions any suite's request consumed.
     let mut transport_warnings: Vec<TransportWarning> = Vec::new();
     if let Some(startup) = opts.transport.startup_warning() {
         transport_warnings.push(startup);
     }
-    let mut warned_cleartext_hosts: BTreeSet<String> = BTreeSet::new();
+    let mut warned_hosts: Vec<(TransportWarningKind, String)> = Vec::new();
     let configured_insecure: BTreeSet<String> =
         opts.transport.insecure_hosts.iter().cloned().collect();
     let mut used_insecure: BTreeSet<String> = BTreeSet::new();
@@ -250,17 +250,12 @@ pub async fn run_test_suite(specs: &[PathBuf], opts: &TestRunOptions) -> TestOut
                 .collect()
                 .await;
 
-            // Collect engine transport warnings, deduplicated by host
-            // across suites so "once per host per run" holds for the
+            // Collect engine transport warnings, deduplicated by kind and
+            // host across suites so "once per host per run" holds for the
             // whole invocation.
             for event in &exec_result.events {
                 if let EngineEvent::TransportWarning(warning) = event {
-                    if warning
-                        .hosts
-                        .iter()
-                        .any(|host| !warned_cleartext_hosts.contains(host))
-                    {
-                        warned_cleartext_hosts.extend(warning.hosts.iter().cloned());
+                    if names_unwarned_host(&mut warned_hosts, warning) {
                         transport_warnings.push(warning.clone());
                     }
                 }
@@ -807,6 +802,21 @@ pub fn print_human_summary(output: &TestOutput) {
     eprintln!("Time:   {secs:.3}s");
 }
 
+fn names_unwarned_host(
+    warned: &mut Vec<(TransportWarningKind, String)>,
+    warning: &TransportWarning,
+) -> bool {
+    let mut unwarned = false;
+    for host in &warning.hosts {
+        let entry = (warning.kind, host.clone());
+        if !warned.contains(&entry) {
+            warned.push(entry);
+            unwarned = true;
+        }
+    }
+    unwarned
+}
+
 fn color_str(text: &str, ansi: &str, use_color: bool) -> String {
     if use_color {
         format!("{ansi}{text}\x1b[0m")
@@ -817,8 +827,35 @@ fn color_str(text: &str, ansi: &str, use_color: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::plan_workflow_ids;
+    use super::{names_unwarned_host, plan_workflow_ids};
+    use arazzo_runtime::{TransportWarning, TransportWarningKind};
     use arazzo_spec::{ArazzoSpec, Workflow};
+
+    #[test]
+    fn a_transport_warning_is_kept_once_per_kind_and_host() {
+        use TransportWarningKind::{CleartextCredentials, DefaultHeadersWithheld};
+
+        let mut warned = Vec::new();
+        let kept: Vec<bool> = [
+            (CleartextCredentials, "api.example"),
+            (DefaultHeadersWithheld, "api.example"),
+            (CleartextCredentials, "api.example"),
+            (DefaultHeadersWithheld, "api.example"),
+            (DefaultHeadersWithheld, "other.example"),
+        ]
+        .into_iter()
+        .map(|(kind, host)| {
+            let warning = TransportWarning {
+                kind,
+                hosts: vec![host.to_string()],
+                message: String::new(),
+            };
+            names_unwarned_host(&mut warned, &warning)
+        })
+        .collect();
+
+        assert_eq!(kept, [true, true, false, false, true]);
+    }
 
     #[test]
     fn plans_stable_topological_order_and_preserves_document_order_when_ready() {

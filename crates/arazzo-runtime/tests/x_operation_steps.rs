@@ -4,15 +4,16 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use arazzo_runtime::{
-    redacted_dry_run_request, ClientConfig, DryRunRequest, Engine, EngineBuilder, ExecutionResult,
-    RuntimeError, RuntimeErrorKind,
+    redacted_dry_run_request, ClientConfig, DryRunRequest, Engine, EngineBuilder, EngineEvent,
+    ExecutionResult, RuntimeError, RuntimeErrorKind, TransportWarning, TransportWarningKind,
 };
 use arazzo_spec::ArazzoSpec;
 use common::{
-    header_value, logged_requests, new_request_log, record_request, start_server, MockHttpResponse,
-    RecordedRequest, RequestLog, TestServer,
+    header_value, logged_requests, new_request_log, record_request, start_server,
+    start_server_with_base, MockHttpResponse, RecordedRequest, RequestLog, TestServer,
 };
 use serde_json::{json, Value};
 
@@ -30,6 +31,17 @@ impl Origin {
         let server = start_server(move |method, url, headers, request_body| {
             record_request(&captured, &method, &url, &headers, &request_body);
             MockHttpResponse::json(200, &body.to_string())
+        });
+        Self { server, log }
+    }
+
+    fn linking_to_itself() -> Self {
+        let log = new_request_log();
+        let captured = Arc::clone(&log);
+        let server = start_server_with_base(move |base, method, url, headers, request_body| {
+            record_request(&captured, &method, &url, &headers, &request_body);
+            let next = format!("{base}/next");
+            MockHttpResponse::json(200, &json!({"next": next}).to_string())
         });
         Self { server, log }
     }
@@ -71,10 +83,14 @@ fn workflow(steps: Value) -> Value {
 }
 
 fn raw_only(workflow: Value) -> EngineBuilder {
+    raw_only_workflows(json!([workflow]))
+}
+
+fn raw_only_workflows(workflows: Value) -> EngineBuilder {
     let spec: ArazzoSpec = serde_json::from_value(json!({
         "arazzo": "1.1.0",
         "info": {"title": "raw steps", "version": "1"},
-        "workflows": [workflow]
+        "workflows": workflows
     }))
     .unwrap_or_else(|error| panic!("spec: {error}"));
     assert!(spec.source_descriptions.is_empty());
@@ -679,30 +695,14 @@ async fn dry_run_judges_a_url_relayed_through_another_steps_url_output() {
     assert!(feed.requests().is_empty());
 }
 
-#[tokio::test]
-async fn a_raw_step_feeds_a_documented_operation() {
-    let feed = Origin::answering(json!({"title": "News"}));
-    let api = Origin::answering(json!({}));
+fn documented(api: &Origin, steps: Value) -> EngineBuilder {
     let spec: ArazzoSpec = serde_json::from_value(json!({
         "arazzo": "1.1.0",
         "info": {"title": "mixed", "version": "1"},
         "sourceDescriptions": [
             {"name": "api", "url": "https://fixture.invalid/api.json", "type": "openapi"}
         ],
-        "workflows": [workflow(json!([
-            with(
-                raw_step("raw", &feed.url("/feed")),
-                json!({"outputs": {"title": "$response.body#/title"}}),
-            ),
-            {
-                "stepId": "submit",
-                "operationId": "submit",
-                "requestBody": {
-                    "contentType": "application/json",
-                    "payload": {"title": "$steps.raw.outputs.title"}
-                }
-            }
-        ]))]
+        "workflows": [workflow(steps)]
     }))
     .unwrap_or_else(|error| panic!("spec: {error}"));
     let openapi = json!({
@@ -715,11 +715,28 @@ async fn a_raw_step_feeds_a_documented_operation() {
             "responses": {"200": {"description": "ok"}}
         }}}
     });
-    let result = run(
-        EngineBuilder::new(spec).openapi_spec(openapi.to_string().into_bytes(), None),
-        json!({}),
-    )
-    .await;
+    EngineBuilder::new(spec).openapi_spec(openapi.to_string().into_bytes(), None)
+}
+
+#[tokio::test]
+async fn a_raw_step_feeds_a_documented_operation() {
+    let feed = Origin::answering(json!({"title": "News"}));
+    let api = Origin::answering(json!({}));
+    let steps = json!([
+        with(
+            raw_step("raw", &feed.url("/feed")),
+            json!({"outputs": {"title": "$response.body#/title"}}),
+        ),
+        {
+            "stepId": "submit",
+            "operationId": "submit",
+            "requestBody": {
+                "contentType": "application/json",
+                "payload": {"title": "$steps.raw.outputs.title"}
+            }
+        }
+    ]);
+    let result = run(documented(&api, steps), json!({})).await;
     outputs(&result);
     assert_eq!(feed.targets(), vec!["/feed"]);
     let submitted = api.requests();
@@ -771,4 +788,410 @@ async fn a_recorded_raw_step_replays_and_a_different_url_does_not() {
         RuntimeErrorKind::ReplayRequestMismatch
     );
     assert_eq!(feed.requests().len(), 1);
+}
+
+fn credentials() -> ClientConfig {
+    let mut client = ClientConfig::default();
+    for (name, value) in [("Authorization", "Bearer s3cret"), ("X-Tenant", "acme")] {
+        client
+            .default_headers
+            .insert(name.to_string(), value.to_string());
+    }
+    client
+}
+
+fn last_request(origin: &Origin) -> RecordedRequest {
+    origin
+        .requests()
+        .pop()
+        .unwrap_or_else(|| panic!("no request reached {}", origin.server.base_url))
+}
+
+fn assert_default_headers(request: &RecordedRequest, sent: bool, case: &str) {
+    let authorization = header_value(&request.headers, "Authorization");
+    let tenant = header_value(&request.headers, "X-Tenant");
+    assert_eq!(
+        authorization.as_deref() == Some("Bearer s3cret"),
+        sent,
+        "{case}: {request:?}"
+    );
+    assert_eq!(
+        tenant.as_deref(),
+        sent.then_some("acme"),
+        "{case}: {request:?}"
+    );
+    assert_eq!(
+        header_value(&request.headers, "User-Agent").as_deref(),
+        Some("arazzo-cli/0.1"),
+        "{case}"
+    );
+}
+
+fn transport_warnings(result: &ExecutionResult) -> Vec<&TransportWarning> {
+    result
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            EngineEvent::TransportWarning(warning) => Some(warning),
+            _ => None,
+        })
+        .collect()
+}
+
+fn warning_kinds(result: &ExecutionResult) -> Vec<TransportWarningKind> {
+    transport_warnings(result)
+        .iter()
+        .map(|warning| warning.kind)
+        .collect()
+}
+
+#[tokio::test]
+async fn default_headers_reach_only_the_origin_the_url_text_names() {
+    for (url, target, sent) in [
+        ("{feed}/plain", "/plain", true),
+        ("{feed}/items/{$steps.produce.outputs.id}", "/items/7", true),
+        (
+            "{feed}/search?q={$steps.produce.outputs.id}",
+            "/search?q=7",
+            true,
+        ),
+        ("{feed}/items/{id}", "/items/7", true),
+        ("$steps.produce.outputs.next", "/next", false),
+        ("{$steps.produce.outputs.next}", "/next", false),
+        (
+            "http://127.0.0.1:{$steps.produce.outputs.port}/port",
+            "/port",
+            false,
+        ),
+        ("http://127.0.0.1:{port}/port", "/port", false),
+        ("{api}{$steps.produce.outputs.authority}", "/moved", false),
+    ] {
+        let feed = Origin::answering(json!({}));
+        let port = feed.host().trim_start_matches("127.0.0.1:");
+        let api = Origin::answering(json!({
+            "id": "7",
+            "next": feed.url("/next"),
+            "port": port,
+            "authority": format!("@{}/moved", feed.host())
+        }));
+        let produce = with(
+            raw_step("produce", &api.url("/start")),
+            json!({"outputs": {
+                "id": "$response.body#/id",
+                "next": "$response.body#/next",
+                "port": "$response.body#/port",
+                "authority": "$response.body#/authority"
+            }}),
+        );
+        let authored = url
+            .replace("{feed}", &feed.server.base_url)
+            .replace("{api}", &api.server.base_url);
+        let follow = with(
+            raw_step("follow", &authored),
+            json!({"parameters": [
+                {"name": "id", "in": "path", "value": "$steps.produce.outputs.id"},
+                {"name": "port", "in": "path", "value": "$steps.produce.outputs.port"}
+            ]}),
+        );
+        let result = run(
+            raw_only(workflow(json!([produce, follow]))).client_config(credentials()),
+            json!({}),
+        )
+        .await;
+
+        outputs(&result);
+        assert_eq!(api.targets(), vec!["/start"], "{url}");
+        assert_default_headers(&last_request(&api), true, url);
+        assert_eq!(feed.targets(), vec![target], "{url}");
+        assert_default_headers(&last_request(&feed), sent, url);
+        let expected = if sent {
+            Vec::new()
+        } else {
+            vec![TransportWarningKind::DefaultHeadersWithheld]
+        };
+        assert_eq!(warning_kinds(&result), expected, "{url}");
+    }
+}
+
+#[tokio::test]
+async fn a_returned_url_on_its_own_origin_carries_only_the_headers_the_document_declares() {
+    let api = Origin::linking_to_itself();
+    let produce = with(
+        raw_step("produce", &api.url("/start")),
+        json!({"outputs": {"next": "$response.body#/next"}}),
+    );
+    let follow = with(
+        raw_step("follow", "$steps.produce.outputs.next"),
+        json!({"parameters": [
+            {"name": "Authorization", "in": "header", "value": "Bearer step"},
+            {"name": "sid", "in": "cookie", "value": "abc"}
+        ]}),
+    );
+    let mut document = workflow(json!([produce, follow]));
+    document["parameters"] = json!([{"name": "X-Workflow", "in": "header", "value": "workflow"}]);
+    let mut client = credentials();
+    client.default_headers.remove("User-Agent");
+    client
+        .default_headers
+        .insert("user-agent".to_string(), "custom/1".to_string());
+
+    let result = run(raw_only(document).client_config(client), json!({})).await;
+
+    outputs(&result);
+    let requests = api.requests();
+    assert_eq!(api.targets(), vec!["/start", "/next"]);
+    for (request, authorization, tenant, cookie) in [
+        (&requests[0], "Bearer s3cret", Some("acme"), None),
+        (&requests[1], "Bearer step", None, Some("sid=abc")),
+    ] {
+        for (name, value) in [
+            ("Authorization", Some(authorization)),
+            ("X-Tenant", tenant),
+            ("Cookie", cookie),
+            ("X-Workflow", Some("workflow")),
+            ("User-Agent", Some("custom/1")),
+        ] {
+            assert_eq!(
+                header_value(&request.headers, name).as_deref(),
+                value,
+                "{name}: {request:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_input_names_the_origin_only_in_the_workflow_the_caller_ran() {
+    for nested in [false, true] {
+        let feed = Origin::answering(json!({}));
+        let steps = json!([
+            raw_step("base", "{$inputs.base}/items"),
+            raw_step("whole", "$inputs.url"),
+            raw_step("literal", &feed.url("/literal"))
+        ]);
+        let document = if nested {
+            json!([
+                workflow(json!([{
+                    "stepId": "call",
+                    "workflowId": "child",
+                    "parameters": [
+                        {"name": "base", "value": "$inputs.base"},
+                        {"name": "url", "value": "$inputs.url"}
+                    ]
+                }])),
+                {"workflowId": "child", "steps": steps}
+            ])
+        } else {
+            json!([workflow(steps)])
+        };
+        let result = run(
+            raw_only_workflows(document).client_config(credentials()),
+            json!({"base": feed.server.base_url, "url": feed.url("/whole")}),
+        )
+        .await;
+
+        outputs(&result);
+        assert_eq!(feed.targets(), vec!["/items", "/whole", "/literal"]);
+        for (request, sent) in feed.requests().iter().zip([!nested, !nested, true]) {
+            assert_default_headers(request, sent, &format!("nested {nested}"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_input_that_is_not_a_string_names_no_origin() {
+    let feed = Origin::answering(json!({}));
+    let port = feed.host().trim_start_matches("127.0.0.1:");
+    let number: u16 = port.parse().unwrap_or_else(|error| panic!("port: {error}"));
+    for (value, sent) in [(json!(port), true), (json!(number), false)] {
+        let step = raw_step("raw", "http://127.0.0.1:{$inputs.port}/x");
+        let result = run(
+            raw_only(workflow(json!([step]))).client_config(credentials()),
+            json!({"port": value.clone()}),
+        )
+        .await;
+        outputs(&result);
+        assert_default_headers(&last_request(&feed), sent, &value.to_string());
+    }
+}
+
+#[tokio::test]
+async fn withheld_headers_are_reported_once_per_host_without_values() {
+    let feed = Origin::answering(json!({}));
+    let next = feed
+        .url("/signed?sig=s3cret")
+        .replace("http://", "http://user:hidden@");
+    let api = Origin::answering(json!({"next": next}));
+    let steps = json!([
+        with(
+            raw_step("produce", &api.url("/start")),
+            json!({"outputs": {"next": "$response.body#/next"}}),
+        ),
+        raw_step("follow", "$steps.produce.outputs.next"),
+        raw_step("again", "$steps.produce.outputs.next")
+    ]);
+
+    let result = run(
+        raw_only(workflow(steps.clone())).client_config(credentials()),
+        json!({}),
+    )
+    .await;
+    outputs(&result);
+    assert_eq!(feed.requests().len(), 2);
+    let warnings = transport_warnings(&result);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(
+        warnings[0].kind,
+        TransportWarningKind::DefaultHeadersWithheld
+    );
+    assert_eq!(warnings[0].hosts, vec!["127.0.0.1"]);
+    assert_eq!(
+        warnings[0].message,
+        "default headers (\"Authorization\", \"X-Tenant\") not sent to \"127.0.0.1\": step \
+         \"follow\" does not name that host in literal url text or an input of the top-level \
+         workflow; declare an in: header parameter on the step to send one"
+    );
+    for record in result.trace_steps() {
+        assert_eq!(record.warnings, Vec::<String>::new());
+    }
+
+    for (client, dry_run) in [(ClientConfig::default(), false), (credentials(), true)] {
+        let result = run(
+            raw_only(workflow(steps.clone()))
+                .client_config(client)
+                .dry_run(dry_run),
+            json!({}),
+        )
+        .await;
+        outputs(&result);
+        assert_eq!(warning_kinds(&result), [], "dry run {dry_run}");
+    }
+}
+
+#[tokio::test]
+async fn a_default_header_the_step_sends_itself_is_not_reported() {
+    let own = |names: &[&str]| {
+        let parameters: Vec<Value> = names
+            .iter()
+            .map(|name| json!({"name": name, "in": "header", "value": "own"}))
+            .collect();
+        json!({ "parameters": parameters })
+    };
+    for (follow, names, step) in [
+        (
+            vec![
+                ("both", own(&["authorization", "x-tenant"])),
+                ("bare", own(&[])),
+            ],
+            "\"Authorization\", \"X-Tenant\"",
+            "bare",
+        ),
+        (
+            vec![("one", own(&["authorization"]))],
+            "\"X-Tenant\"",
+            "one",
+        ),
+    ] {
+        let feed = Origin::answering(json!({}));
+        let api = Origin::answering(json!({"next": feed.url("/next")}));
+        let mut steps = vec![with(
+            raw_step("produce", &api.url("/start")),
+            json!({"outputs": {"next": "$response.body#/next"}}),
+        )];
+        steps.extend(
+            follow
+                .into_iter()
+                .map(|(id, fields)| with(raw_step(id, "$steps.produce.outputs.next"), fields)),
+        );
+
+        let result = run(
+            raw_only(workflow(json!(steps))).client_config(credentials()),
+            json!({}),
+        )
+        .await;
+
+        outputs(&result);
+        assert_eq!(
+            header_value(&feed.requests()[0].headers, "Authorization").as_deref(),
+            Some("own"),
+            "{step}"
+        );
+        let warnings = transport_warnings(&result);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(
+            warnings[0].message,
+            format!(
+                "default headers ({names}) not sent to \"127.0.0.1\": step \"{step}\" does not \
+                 name that host in literal url text or an input of the top-level workflow; \
+                 declare an in: header parameter on the step to send one"
+            )
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_cleartext_warning_ignores_default_headers_that_were_withheld() {
+    use TransportWarningKind::{CleartextCredentials, DefaultHeadersWithheld};
+
+    let api = Origin::answering(json!({"next": "http://192.0.2.1/x"}));
+    let own = json!([{"name": "Authorization", "in": "header", "value": "Bearer step"}]);
+    for (url, parameters, expected) in [
+        (
+            "$steps.produce.outputs.next",
+            json!([]),
+            vec![DefaultHeadersWithheld],
+        ),
+        (
+            "$steps.produce.outputs.next",
+            own,
+            vec![CleartextCredentials, DefaultHeadersWithheld],
+        ),
+        ("http://192.0.2.1/x", json!([]), vec![CleartextCredentials]),
+    ] {
+        let produce = with(
+            raw_step("produce", &api.url("/start")),
+            json!({"outputs": {"next": "$response.body#/next"}}),
+        );
+        let follow = with(raw_step("follow", url), json!({"parameters": parameters}));
+        let result = run(
+            raw_only(workflow(json!([produce, follow]))).client_config(ClientConfig {
+                timeout: Duration::from_millis(250),
+                ..credentials()
+            }),
+            json!({}),
+        )
+        .await;
+        failure(&result);
+        assert_eq!(warning_kinds(&result), expected, "{url}");
+    }
+}
+
+#[tokio::test]
+async fn documented_operations_keep_default_headers_beside_a_raw_step_that_loses_them() {
+    let feed = Origin::answering(json!({}));
+    let api = Origin::answering(json!({"next": feed.url("/next")}));
+    let by_id = json!({
+        "stepId": "byId",
+        "operationId": "submit",
+        "outputs": {"next": "$response.body#/next"}
+    });
+    let by_path = json!({
+        "stepId": "byPath",
+        "operationPath": "{$sourceDescriptions.api.url}#/paths/~1submit/post"
+    });
+    let follow = raw_step("follow", "$steps.byId.outputs.next");
+
+    let result = run(
+        documented(&api, json!([by_id, follow, by_path])).client_config(credentials()),
+        json!({}),
+    )
+    .await;
+
+    outputs(&result);
+    assert_eq!(api.targets(), vec!["/submit", "/submit"]);
+    for request in api.requests() {
+        assert_default_headers(&request, true, "documented");
+    }
+    assert_eq!(feed.targets(), vec!["/next"]);
+    assert_default_headers(&last_request(&feed), false, "raw");
 }
