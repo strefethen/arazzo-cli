@@ -230,6 +230,21 @@ pub(crate) fn redacted_url(url: &str) -> String {
     redacted
 }
 
+pub(crate) fn query_parameter_names_clause(query: &str) -> String {
+    let mut names = Vec::new();
+    for (name, value) in query.split('&').filter_map(|pair| pair.split_once('=')) {
+        let has_value = !value.trim_matches('=').is_empty();
+        if has_value && !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    if names.is_empty() {
+        return String::new();
+    }
+    let quoted: Vec<String> = names.iter().map(|name| format!("{name:?}")).collect();
+    format!(" (parameters: {})", quoted.join(", "))
+}
+
 pub fn redact_url_components(url: &mut String) {
     redact_url(url);
     let (before_fragment, fragment) = match url.split_once('#') {
@@ -878,6 +893,27 @@ mod tests {
             redact_text_patterns("Bearer abc123 Basic dXNlcjpwYXNz"),
             "Bearer [REDACTED] Basic [REDACTED]"
         );
+    }
+
+    #[test]
+    fn query_parameter_names_are_listed_once_in_order_without_values() {
+        for (query, expected) in [
+            (
+                "token=SECRET&x=VALUE&BARE",
+                " (parameters: \"token\", \"x\")",
+            ),
+            (
+                "b=1&a=2&b=3&a%5Fkey=c=d",
+                " (parameters: \"b\", \"a\", \"a%5Fkey\")",
+            ),
+            ("=VALUE&&BARE", ""),
+            ("BARE", ""),
+            ("dG9rZW4tYm9keQ==", ""),
+            ("dG9rZW4=&flag=&x=1", " (parameters: \"x\")"),
+            ("", ""),
+        ] {
+            assert_eq!(query_parameter_names_clause(query), expected, "{query}");
+        }
     }
 
     #[test]

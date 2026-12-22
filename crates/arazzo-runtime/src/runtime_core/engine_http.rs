@@ -869,9 +869,9 @@ impl Engine {
                         format!(
                             "step \"{}\": parameter {name:?} (in: querystring) supplies the \
                              entire query component, but the resolved operation URL already \
-                             carries a query ({existing:?}); remove the parameter or the \
-                             URL's query",
-                            step.step_id
+                             carries a query{}; remove the parameter or the URL's query",
+                            step.step_id,
+                            redaction::query_parameter_names_clause(existing)
                         ),
                     ));
                 }

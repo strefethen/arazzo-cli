@@ -215,6 +215,36 @@ async fn the_builder_keeps_its_own_refusals_for_a_raw_url() {
 }
 
 #[tokio::test]
+async fn a_querystring_on_a_returned_signed_url_is_refused_without_its_values() {
+    let feed = Origin::answering(json!({}));
+    let api = Origin::answering(json!({"next": feed.url("/signed?sig=s3cret&expires=9731&bare")}));
+    let produce = with(
+        raw_step("produce", &api.url("/start")),
+        json!({"outputs": {"next": "$response.body#/next"}}),
+    );
+    let follow = with(
+        raw_step("follow", "$steps.produce.outputs.next"),
+        json!({"parameters": [{"name": "all", "in": "querystring", "value": "a=1"}]}),
+    );
+
+    let result = run(raw_only(workflow(json!([produce, follow]))), json!({})).await;
+
+    let error = failure(&result);
+    assert_eq!(error.kind, RuntimeErrorKind::InvalidParameterValue);
+    assert!(
+        error
+            .message
+            .contains("already carries a query (parameters: \"sig\", \"expires\");"),
+        "{error}"
+    );
+    for value in ["s3cret", "9731", "bare"] {
+        assert!(!error.message.contains(value), "{error}");
+    }
+    assert_eq!(api.targets(), vec!["/start"]);
+    assert!(feed.requests().is_empty());
+}
+
+#[tokio::test]
 async fn method_headers_cookie_body_and_ambient_values_arrive() {
     let feed = Origin::answering(json!({}));
     let step = json!({

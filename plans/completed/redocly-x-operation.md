@@ -579,3 +579,9 @@ The credential and destination risks listed above stay open with their
 owners,
 [epic:ac-b4699](https://tkt.stevetrefethen.com/docs/ac-tickets/ac-b4699) and
 [ac-33962](https://tkt.stevetrefethen.com/docs/ac-tickets/ac-33962).
+
+**After completion, 2026-12-22.** The builder’s refusal of a querystring
+parameter on a url that already carries a query now names the query’s
+parameters and prints none of its values
+([ac-37235](https://tkt.stevetrefethen.com/docs/ac-tickets/ac-37235)), so
+that clause of the second accepted risk no longer holds.

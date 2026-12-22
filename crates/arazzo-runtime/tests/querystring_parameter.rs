@@ -267,8 +267,12 @@ fn querystring_with_a_pre_queried_target_fails_the_step() {
     assert_eq!(kind, RuntimeErrorKind::InvalidParameterValue);
     assert_eq!(kind.code(), "RUNTIME_INVALID_PARAMETER_VALUE");
     assert!(
-        message.contains("filter") && message.contains("page=2&sort=asc"),
-        "expected the parameter and the target's query to be named: {message}"
+        message.contains("filter") && message.contains("(parameters: \"page\", \"sort\")"),
+        "expected the parameter and the target's query parameters to be named: {message}"
+    );
+    assert!(
+        !message.contains("page=2") && !message.contains("sort=asc"),
+        "expected no value from the target's query: {message}"
     );
 }
 
@@ -288,8 +292,12 @@ fn empty_querystring_value_with_a_pre_queried_target_fails_the_step() {
 
     assert_eq!(kind, RuntimeErrorKind::InvalidParameterValue);
     assert!(
-        message.contains("page=2"),
-        "expected the target's query to be named: {message}"
+        message.contains("(parameters: \"page\")"),
+        "expected the target's query parameter to be named: {message}"
+    );
+    assert!(
+        !message.contains("page=2"),
+        "expected no value from the target's query: {message}"
     );
 }
 

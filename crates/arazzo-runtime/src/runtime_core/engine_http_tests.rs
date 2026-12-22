@@ -348,16 +348,27 @@ fn a_querystring_meeting_a_non_empty_target_query_is_refused() {
         vec![param("raw", Some(ParamLocation::Querystring), "page=2")],
     );
 
-    let err = match engine.build_url_from_path("/items?page=1", BASE, &step, &vars) {
-        Ok(result) => panic!("expected a refusal, built {}", result.url),
-        Err(err) => err,
-    };
-    assert_eq!(err.kind, RuntimeErrorKind::InvalidParameterValue);
-    assert!(
-        err.message.contains("already carries a query"),
-        "actual: {}",
-        err.message
-    );
+    for (target, detail) in [
+        (
+            "/items?token=s3cret&x=hidden&bare",
+            "already carries a query (parameters: \"token\", \"x\"); remove the parameter or \
+             the URL's query",
+        ),
+        (
+            "/items?bare",
+            "already carries a query; remove the parameter or the URL's query",
+        ),
+    ] {
+        let err = match engine.build_url_from_path(target, BASE, &step, &vars) {
+            Ok(result) => panic!("expected a refusal, built {}", result.url),
+            Err(err) => err,
+        };
+        assert_eq!(err.kind, RuntimeErrorKind::InvalidParameterValue);
+        assert!(err.message.contains(detail), "actual: {}", err.message);
+        for value in ["s3cret", "hidden", "bare"] {
+            assert!(!err.message.contains(value), "actual: {}", err.message);
+        }
+    }
 }
 
 // ── Request assembly — future `http/request.rs` ─────────────────────────

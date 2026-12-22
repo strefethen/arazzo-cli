@@ -25,6 +25,7 @@ Call an HTTP endpoint that has no OpenAPI description, alone or beside documente
 ### Changed
 
 - A step with `operationId`, `operationPath`, `channelPath` or `workflowId` beside an `x-operation` key no longer loads. The key was previously ignored.
+- The refusal of an `in: querystring` parameter on a URL that already has a query now lists the query's parameter names and no values.
 
 ## [0.13.0] - 2026-12-12
 
