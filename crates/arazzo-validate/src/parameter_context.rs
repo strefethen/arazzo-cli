@@ -126,7 +126,7 @@ pub(crate) fn validate_querystring_exclusivity(
 ) {
     if !matches!(
         context.step.target,
-        Some(StepTarget::OperationId(_) | StepTarget::OperationPath(_))
+        Some(StepTarget::OperationId(_) | StepTarget::OperationPath(_) | StepTarget::XOperation(_))
     ) || context.step.action.is_some()
     {
         return;

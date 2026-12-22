@@ -33,3 +33,4 @@ include!("cases/unknown_fields.rs");
 include!("cases/action_fixed_fields.rs");
 include!("cases/request_body_media.rs");
 include!("cases/response_charset.rs");
+include!("cases/x_operation.rs");

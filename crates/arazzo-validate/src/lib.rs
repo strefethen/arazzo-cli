@@ -24,6 +24,7 @@ mod response_charset;
 mod step_dependencies;
 mod step_targets;
 mod version;
+mod x_operation_target;
 mod xpath_advisory;
 
 use expressions::{
@@ -1012,11 +1013,14 @@ fn collect_diagnostics(spec: &ArazzoSpec, provenance: &ResolutionProvenance) -> 
     }
 
     if spec.source_descriptions.is_empty() {
+        let warning = x_operation_target::raw_only_without_sources_warning(spec);
         diagnostics.push(Diagnostic {
-            severity: Severity::Error,
+            severity: warning.map_or(Severity::Error, |_| Severity::Warning),
             kind: ValidationErrorKind::MissingRequiredField,
             path: "sourceDescriptions".to_string(),
-            message: "sourceDescriptions is required and MUST have at least one entry".to_string(),
+            message: warning
+                .unwrap_or("sourceDescriptions is required and MUST have at least one entry")
+                .to_string(),
         });
     }
     if spec.workflows.is_empty() {
@@ -1350,6 +1354,7 @@ fn collect_diagnostics(spec: &ArazzoSpec, provenance: &ResolutionProvenance) -> 
                 &step_path,
                 &workflow_ids,
                 &source_types,
+                &spec.arazzo,
                 &mut diagnostics,
             );
 

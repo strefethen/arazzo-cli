@@ -1195,3 +1195,34 @@ feature as F16, not an inline fix.
 multipart payload has no explicit `contentType`, since JSON is not a valid
 reading of those payloads. That is a refusal, not a second deviation: it fails
 loudly rather than guessing a serialization.
+
+## Addendum — 2026-12-21 (ac-55a0a `x-operation` and raw-only documents)
+
+One accepted departure, taken by decision D7 of
+`plans/current/redocly-x-operation.md`, which Steve decided on 2026-12-13.
+Grounded in the vendored `spec/arazzo/v1.1.0.html`.
+
+**`x-operation` is a Specification Extension, not Arazzo.** It is Redocly's
+spelling for a Step that sends a raw HTTP request, a `method` and a `url`,
+with no OpenAPI description. The Step Object allows the field: *"This object
+MAY be extended with Specification Extensions."* It gives the field no
+meaning. This repository executes it, as it executes `x-response-charset`, and
+a well-formed one raises no diagnostic.
+
+**F21 is reopened for raw-only documents.**
+
+**Spec** (§4.1 Arazzo Description): an Arazzo Description *"MUST contain"* *"a
+`sourceDescriptions` field with at least one defined Source Description"*. The
+Arazzo Specification Object row for `sourceDescriptions` (§5.8.1.1) marks the
+field *"REQUIRED"* and says *"The list MUST have at least one entry."*
+
+**We do:** an empty or absent `sourceDescriptions` is a `MissingRequiredField`
+warning, not an error, when the document has at least one `x-operation` step
+and no `operationId`, `operationPath` or `channelPath` step. `workflowId`
+steps do not count either way. `validate --strict` promotes the warning to an
+error. Every other document keeps the error F21 added.
+
+**Why it stays open.** A raw request has no source to describe, so the entry
+would name a document nothing reads. The warning says that Arazzo requires one
+and that other tools reject the document without it. This is not precedent for
+relaxing any other requirement.

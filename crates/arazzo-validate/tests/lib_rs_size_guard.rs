@@ -10,10 +10,11 @@
 //! capping the file's line count. `include_str!` makes `lib.rs` a build input
 //! of this target, so Cargo re-runs the guard whenever the file changes.
 
-/// Measured line count of `src/lib.rs`, lowered after the identifier helpers
-/// moved into `identifiers.rs` (2026-11-29). Lower it when `lib.rs` shrinks;
+/// Measured line count of `src/lib.rs`, lowered after the parameter-context
+/// checks moved into `parameter_context.rs` and the raw-target checks landed in
+/// `x_operation_target.rs` (2026-12-21). Lower it when `lib.rs` shrinks;
 /// raising it needs Steve's approval.
-const LIB_RS_MAX_LINES: usize = 2_754;
+const LIB_RS_MAX_LINES: usize = 2_580;
 
 const LIB_RS_SOURCE: &str = include_str!("../src/lib.rs");
 

@@ -5,17 +5,18 @@ use arazzo_spec::{
     WorkflowDependency, SUPPORTED_OPERATION_PATH_FORMS,
 };
 
-use crate::{operation_id_target, Diagnostic, Severity, ValidationErrorKind};
+use crate::{operation_id_target, x_operation_target, Diagnostic, Severity, ValidationErrorKind};
 
 pub(crate) fn check(
     step: &Step,
     step_path: &str,
     workflow_ids: &HashSet<&str>,
     source_types: &HashMap<&str, SourceType>,
+    arazzo_version: &str,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     match &step.target {
-        None | Some(StepTarget::XOperation(_)) => diagnostics.push(Diagnostic {
+        None => diagnostics.push(Diagnostic {
             severity: Severity::Error,
             kind: ValidationErrorKind::InvalidStepTarget,
             path: step_path.to_owned(),
@@ -23,6 +24,9 @@ pub(crate) fn check(
                 "{step_path} must have operationId, operationPath, channelPath, or workflowId"
             ),
         }),
+        Some(StepTarget::XOperation(value)) => {
+            x_operation_target::check(step, value, step_path, arazzo_version, diagnostics);
+        }
         Some(StepTarget::OperationId(operation_id)) => {
             operation_id_target::check(operation_id, step_path, source_types, diagnostics);
         }
