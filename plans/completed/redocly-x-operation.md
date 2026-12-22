@@ -1,7 +1,8 @@
 ---
-status: accepted
+status: completed
 epic: epic:ac-b52ac
 created: 2026-12-12
+completed: 2026-12-21
 ---
 
 # Raw HTTP steps with Redocly’s x-operation
@@ -549,3 +550,32 @@ and a recheck that found nothing blocking. D4, D6 and D7 carry Steve’s 2026-12
 predicate was narrowed so documents without a raw step keep today’s error.
 The other decisions are recommendations, which his direction to decompose
 accepts together with the `engine_http.rs` edits listed under Source layout.
+
+**Observed result.** On 2026-12-21 both fixtures ran through the CLI
+(`crates/arazzo-cli/tests/cli_x_operation.rs`, 9 tests) and through MCP
+(`crates/arazzo-mcp/tests/x_operation.rs`, 5 tests) on the final commit
+[5c9c99c](https://github.com/strefethen/arazzo-cli/commit/5c9c99c6e55590d07695e777f8bcbfffe98dd7f0).
+The mixed document fetched a feed, followed the URL the response returned
+and submitted once to the documented operation on a separate origin. Both
+servers’ logs were checked for method, request target, headers, body and
+count. Its dry run reached neither server and `validate --strict` reported
+nothing. The raw-only document validated with one warning, failed `--strict`
+and ran. One workspace run passed on the assembled epic: format, strict
+Clippy and `cargo test --workspace` with 2,405 passed, 0 failed and 36
+ignored, the five drift guards among them, so standard fixtures keep their
+results. Only `README.md`, `CHANGELOG.md` and the CLI test file changed after
+that run, and the CLI target was rerun. Each ticket passed a fresh
+independent review. The close notes on the five tickets hold the commands,
+counts and review identities.
+
+**Completed** on 2026-12-21 in
+[e68efc1](https://github.com/strefethen/arazzo-cli/commit/e68efc12202b757b3137d11ce8c1f2644ad57835),
+[643dcbc](https://github.com/strefethen/arazzo-cli/commit/643dcbc9f8e1d0a38ad08654b598ae93208c08a2),
+[2e14ffd](https://github.com/strefethen/arazzo-cli/commit/2e14ffdc41e187ac1537bf3eeb0a7f210dd40dc4),
+[fba3237](https://github.com/strefethen/arazzo-cli/commit/fba3237efab2ab1aaf6b9044c389dee9adfc0b1d)
+and
+[5c9c99c](https://github.com/strefethen/arazzo-cli/commit/5c9c99c6e55590d07695e777f8bcbfffe98dd7f0).
+The credential and destination risks listed above stay open with their
+owners,
+[epic:ac-b4699](https://tkt.stevetrefethen.com/docs/ac-tickets/ac-b4699) and
+[ac-33962](https://tkt.stevetrefethen.com/docs/ac-tickets/ac-33962).

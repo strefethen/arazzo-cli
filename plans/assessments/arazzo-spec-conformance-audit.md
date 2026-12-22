@@ -1199,7 +1199,7 @@ loudly rather than guessing a serialization.
 ## Addendum — 2026-12-21 (ac-55a0a `x-operation` and raw-only documents)
 
 One accepted departure, taken by decision D7 of
-`plans/current/redocly-x-operation.md`, which Steve decided on 2026-12-13.
+`plans/completed/redocly-x-operation.md`, which Steve decided on 2026-12-13.
 Grounded in the vendored `spec/arazzo/v1.1.0.html`.
 
 **`x-operation` is a Specification Extension, not Arazzo.** It is Redocly's
