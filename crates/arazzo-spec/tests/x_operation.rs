@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
 use arazzo_spec::{
-    classify_x_operation, has_http_scheme, MalformedXOperation, Step, StepTarget, XOperation,
-    X_OPERATION_EXTENSION,
+    authored_x_operation_url, classify_x_operation, has_http_scheme, MalformedXOperation, Step,
+    StepTarget, XOperation, X_OPERATION_EXTENSION,
 };
 use serde_yaml_ng::Value;
 
@@ -135,6 +135,41 @@ fn every_other_shape_is_a_defect_that_names_the_field() {
         assert_eq!(classify_x_operation(&value), Err(defect), "{yaml}");
         assert!(text.contains(field), "{yaml}: {text}");
         assert!(!text.contains("s3cret"), "{yaml}: {text}");
+    }
+}
+
+#[test]
+fn the_authored_url_is_read_from_a_target_that_does_not_classify() {
+    for yaml in [
+        "{method: GET, url: ' https://a.test/x '}",
+        "{url: ' https://a.test/x '}",
+        "{method: 'GE T', url: ' https://a.test/x '}",
+        "{method: 7, url: ' https://a.test/x ', extra: true}",
+    ] {
+        assert_eq!(
+            authored_x_operation_url(&yaml_value(yaml)),
+            Some(" https://a.test/x "),
+            "{yaml}"
+        );
+    }
+}
+
+#[test]
+fn a_target_without_a_non_empty_string_url_has_no_authored_url() {
+    for yaml in [
+        "~",
+        "https://a.test",
+        "7",
+        "[url, 'https://a.test']",
+        "{}",
+        "{method: GET}",
+        "{method: GET, Url: 'https://a.test'}",
+        "{method: GET, url: ~}",
+        "{method: GET, url: 7}",
+        "{method: GET, url: ['https://a.test']}",
+        "{method: GET, url: ''}",
+    ] {
+        assert_eq!(authored_x_operation_url(&yaml_value(yaml)), None, "{yaml}");
     }
 }
 

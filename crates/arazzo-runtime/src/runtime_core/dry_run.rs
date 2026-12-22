@@ -77,7 +77,9 @@ impl<'a> RequestPresentation<'a> {
 
     pub(super) fn warnings(&self, step: &Step) -> Vec<String> {
         let mut warnings = self.warnings.borrow_mut();
-        let mut ordered = Vec::new();
+        let mut ordered = warnings
+            .remove(x_operation_target::URL_LOCATION)
+            .unwrap_or_default();
         for (index, parameter) in step.parameters.iter().enumerate() {
             ordered.extend(
                 warnings

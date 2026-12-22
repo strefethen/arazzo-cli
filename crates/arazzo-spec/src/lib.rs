@@ -33,7 +33,8 @@ pub use step_expression::{
 };
 pub use workflow_dependency::{classify_workflow_dependency, WorkflowDependency};
 pub use x_operation::{
-    classify_x_operation, has_http_scheme, MalformedXOperation, XOperation, X_OPERATION_EXTENSION,
+    authored_x_operation_url, classify_x_operation, has_http_scheme, MalformedXOperation,
+    XOperation, X_OPERATION_EXTENSION,
 };
 pub use yaml_admission::{
     parse_yaml_typed, parse_yaml_value, yaml_byte_budget, yaml_node_budget, YamlAdmissionError,

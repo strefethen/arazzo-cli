@@ -244,6 +244,11 @@ fn execution_refs(step: &Step) -> BTreeSet<String> {
     match &step.target {
         Some(StepTarget::OperationPath(p)) => scan(p),
         Some(StepTarget::OperationId(id)) => scan(id),
+        Some(StepTarget::XOperation(value)) => {
+            if let Ok(target) = arazzo_spec::classify_x_operation(value) {
+                scan_value_source_refs(&ValueSource::from(target.url), &mut scan);
+            }
+        }
         _ => {}
     }
     for p in &step.parameters {
@@ -567,5 +572,30 @@ mod tests {
                 .err(),
             Some(RuntimeErrorKind::DependencyCycle)
         );
+    }
+
+    #[test]
+    fn only_expressions_in_a_raw_url_order_levels() {
+        let raw = |step_id: &str, url: &str| Step {
+            step_id: step_id.to_string(),
+            target: Some(StepTarget::XOperation(
+                serde_yaml_ng::to_value(BTreeMap::from([("method", "GET"), ("url", url)]))
+                    .unwrap_or_else(|err| panic!("target: {err}")),
+            )),
+            ..Step::default()
+        };
+        for (url, levels) in [
+            ("https://h/$steps.a.x", vec![vec![0, 1]]),
+            ("https://h/$steps.b.x", vec![vec![0, 1]]),
+            ("https://h/{$steps.b.outputs.x}", vec![vec![1], vec![0]]),
+            ("$steps.b.outputs.x", vec![vec![1], vec![0]]),
+        ] {
+            let wf = workflow(vec![raw("a", url), step("b")]);
+            assert_eq!(
+                build_levels(&wf).unwrap_or_else(|err| panic!("{url}: {err}")),
+                levels,
+                "{url}"
+            );
+        }
     }
 }

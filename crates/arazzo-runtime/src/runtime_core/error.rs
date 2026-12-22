@@ -30,6 +30,7 @@ pub enum RuntimeErrorKind {
     UnsupportedSourceDescriptionType,
     UnsupportedAsyncApiTransport,
     UnsupportedOperationPathForm,
+    InvalidXOperation,
     MaxCallDepthExceeded,
     RetryLimitExceeded,
     /// A retry action's `stepId`/`workflowId` recovery reference failed to
@@ -103,6 +104,7 @@ impl RuntimeErrorKind {
             Self::UnsupportedSourceDescriptionType => "RUNTIME_UNSUPPORTED_SOURCE_DESCRIPTION_TYPE",
             Self::UnsupportedAsyncApiTransport => "RUNTIME_UNSUPPORTED_ASYNCAPI_TRANSPORT",
             Self::UnsupportedOperationPathForm => "RUNTIME_UNSUPPORTED_OPERATION_PATH_FORM",
+            Self::InvalidXOperation => "RUNTIME_INVALID_X_OPERATION",
             Self::MaxCallDepthExceeded => "RUNTIME_MAX_CALL_DEPTH_EXCEEDED",
             Self::RetryLimitExceeded => "RUNTIME_RETRY_LIMIT_EXCEEDED",
             Self::RetryReferenceFailed => "RUNTIME_RETRY_REFERENCE_FAILED",

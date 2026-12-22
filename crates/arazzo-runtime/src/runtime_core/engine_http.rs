@@ -140,6 +140,9 @@ impl Engine {
         let resolved = match &step.target {
             Some(StepTarget::OperationPath(path)) => self.resolve_operation_path(path)?,
             Some(StepTarget::OperationId(id)) => self.resolve_operation_target(id)?,
+            Some(StepTarget::XOperation(value)) => {
+                x_operation_target::operation(&step.step_id, value)?
+            }
             _ => {
                 return Err(RuntimeError::new(
                     RuntimeErrorKind::InternalError,
@@ -155,10 +158,20 @@ impl Engine {
         } else {
             admission
         };
-        let (url_result, projected_url) =
-            self.build_url_with_evaluator(&resolved.path, &resolved.base, step, &eval, &admission)?;
+        let template =
+            x_operation_target::request_template(step, &resolved.path, vars, &eval, &admission)?;
+        let (url_result, projected_url) = self.build_url_with_evaluator(
+            &template.to_send,
+            &template.to_show,
+            &resolved.base,
+            step,
+            &eval,
+            &admission,
+        )?;
+        template.admit(&url_result.url)?;
 
-        let mut prep_warnings = url_result.warnings.clone();
+        let mut prep_warnings = template.warnings;
+        prep_warnings.extend(url_result.warnings.iter().cloned());
         request_body::refuse_content_type_parameter(step)?;
         let request_body::PreparedBody {
             wire: body,
@@ -613,13 +626,14 @@ impl Engine {
     ) -> Result<UrlBuildResult, RuntimeError> {
         let eval = ExpressionEvaluator::new(super::eval_context::request(self, vars, ""));
         let admission = request_admission::RequestAdmission::new(&step.step_id, vars);
-        self.build_url_with_evaluator(op_path, source_base, step, &eval, &admission)
+        self.build_url_with_evaluator(op_path, op_path, source_base, step, &eval, &admission)
             .map(|pair| pair.0)
     }
 
     fn build_url_with_evaluator(
         &self,
         op_path: &str,
+        shown_path: &str,
         source_base: &str,
         step: &Step,
         eval: &ExpressionEvaluator,
@@ -653,7 +667,7 @@ impl Engine {
         if !self.inner.dry_run_mode {
             return Ok((ordinary.clone(), ordinary));
         }
-        let presentation = self.build_url_resolved(op_path, source_base, step, |index, _| {
+        let presentation = self.build_url_resolved(shown_path, source_base, step, |index, _| {
             let value = projected.remove(&index).ok_or_else(|| {
                 RuntimeError::new(
                     RuntimeErrorKind::InternalError,

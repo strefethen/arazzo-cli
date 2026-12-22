@@ -82,6 +82,10 @@ pub fn classify_x_operation(value: &Value) -> Result<XOperation<'_>, MalformedXO
     })
 }
 
+pub fn authored_x_operation_url(value: &Value) -> Option<&str> {
+    non_empty_string(value.as_mapping()?, URL_FIELD).ok()
+}
+
 fn non_empty_string<'a>(
     fields: &'a Mapping,
     field: &'static str,
