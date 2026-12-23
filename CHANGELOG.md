@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-23
+
 Call an HTTP endpoint that has no OpenAPI description, alone or beside documented operations.
 
 **Upgrade if** a workflow needs an endpoint you have no description for. Check any document that already carries an `x-operation` key: arazzo-cli now acts on it.
