@@ -610,7 +610,7 @@ pub fn generate_workflow(state: &ServerState, args: &Value) -> Result<Value, Str
     // `relative_document_url`: a file name containing a `:` (e.g.
     // `api:v2.yaml`) is not a valid RFC 3986 §4.2 relative reference on its
     // own — it parses as a URI scheme — so it needs the same `./` prefix.
-    let document_name = arazzo_generate::crud::guard_uri_scheme_ambiguity(&document.document_name);
+    let document_name = arazzo_generate::crud::document_name_url(&document.document_name);
 
     let result = match arazzo_generate::crud::generate_crud(&openapi, file_path, &document_name) {
         Ok(r) => r,

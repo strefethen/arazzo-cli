@@ -189,12 +189,8 @@ fn extract_server_url(openapi: &OpenAPI, warnings: &mut Vec<String>) -> Result<S
 /// symlinked) document directory — canonicalizing first keeps the `..` count
 /// correct regardless of which spelling either side was given in.
 ///
-/// The Arazzo Specification's Source Description Object requires a relative
-/// `url` to be a URI-reference (RFC 3986 §4.2); the runtime resolves it as a
-/// raw filesystem path with no percent-decoding
-/// (`runtime_core/builder.rs::load_document_source`), so this function never
-/// percent-encodes its output — a spec filename that needs escaping to be a
-/// strict URI-reference is a known, accepted deviation.
+/// Every path segment is percent-encoded, so the result is a URI-reference
+/// that the runtime decodes back to the same file path.
 pub fn relative_document_url(
     spec_path: &str,
     output_dir: &Path,
@@ -258,9 +254,27 @@ pub fn relative_document_url(
     // machines regardless of the host OS.
     let parts: Vec<String> = rel
         .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .map(|c| encode_path_segment(&c.as_os_str().to_string_lossy()))
         .collect();
     Ok(guard_uri_scheme_ambiguity(&parts.join("/")))
+}
+
+/// The `url` for a document that sits beside the generated file.
+pub fn document_name_url(name: &str) -> String {
+    guard_uri_scheme_ambiguity(&encode_path_segment(name))
+}
+
+fn encode_path_segment(segment: &str) -> String {
+    segment
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@".contains(&byte) {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
 }
 
 /// Prefixes `./` when `url`'s first path segment contains a `:`.
@@ -1341,6 +1355,12 @@ paths: {}
             guard_uri_scheme_ambiguity("specs/api:v2.yaml"),
             "specs/api:v2.yaml"
         );
+    }
+
+    #[test]
+    fn test_document_name_url_encodes_and_guards_a_file_name() {
+        assert_eq!(document_name_url("my api:v2.yaml"), "./my%20api:v2.yaml");
+        assert_eq!(document_name_url("openapi.yaml"), "openapi.yaml");
     }
 
     #[test]

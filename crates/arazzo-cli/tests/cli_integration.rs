@@ -5858,6 +5858,61 @@ fn generate_dry_run_round_trip_with_colon_bearing_spec_filename() {
 }
 
 #[test]
+fn generate_round_trips_a_spec_path_that_needs_percent_encoding() {
+    let temp = TempDir::new("arazzo-generate-encoded-path");
+    let spec_dir = temp.path().join("api specs");
+    fs::create_dir_all(&spec_dir).unwrap_or_else(|err| panic!("creating spec dir: {err}"));
+    write_file(
+        &spec_dir.join("my api é #1 [50%].yaml"),
+        &petstore_openapi_yaml(),
+    );
+    let generated_path = temp.path().join("generated.arazzo.yaml");
+
+    let generate_output = run(
+        [
+            "generate",
+            "--spec",
+            "api specs/my api é #1 [50%].yaml",
+            "--output",
+            &generated_path.to_string_lossy(),
+        ]
+        .as_slice(),
+        Some(temp.path()),
+    );
+    assert!(
+        generate_output.status.success(),
+        "{}",
+        combined_text(&generate_output)
+    );
+    let generated_yaml = fs::read_to_string(&generated_path)
+        .unwrap_or_else(|err| panic!("reading generated file: {err}"));
+    assert!(
+        generated_yaml.contains("url: api%20specs/my%20api%20%C3%A9%20%231%20%5B50%25%5D.yaml"),
+        "{generated_yaml}"
+    );
+
+    let run_output = run(
+        [
+            "--json",
+            "run",
+            &generated_path.to_string_lossy(),
+            "crud-pets",
+            "--dry-run",
+            "--input",
+            "ApiKeyAuth=secret",
+        ]
+        .as_slice(),
+        Some(&repo_root()),
+    );
+    assert!(
+        run_output.status.success(),
+        "{}",
+        combined_text(&run_output)
+    );
+    assert_petstore_dry_run_urls(&stdout_json(&run_output));
+}
+
+#[test]
 fn generate_output_into_different_directory_dry_run_round_trip() {
     // AC: "With --output <dir>/<file>.yaml pointing outside the working
     // directory, the emitted url resolves correctly relative to the

@@ -441,12 +441,6 @@ pub(super) fn bind_openapi(
     }))
 }
 
-/// The refusal for an `operationId` that more than one indexed document
-/// defines.
-///
-/// Naming every definition is the point: the previous index kept only the last
-/// one indexed, so a clash between two documents was invisible until the
-/// request arrived at the wrong host.
 fn untyped_source(field: &str, target: &str, source_name: &str) -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorKind::UnsupportedSourceDescriptionType,
@@ -457,6 +451,12 @@ fn untyped_source(field: &str, target: &str, source_name: &str) -> RuntimeError 
     )
 }
 
+/// The refusal for an `operationId` that more than one indexed document
+/// defines.
+///
+/// Naming every definition is the point: the previous index kept only the last
+/// one indexed, so a clash between two documents was invisible until the
+/// request arrived at the wrong host.
 fn ambiguous_operation_id(target: &str, entries: &[&OperationEntry]) -> RuntimeError {
     // Deduplicated, because one document defining the same operationId under
     // two paths is a real case and naming that document twice reads as a bug
