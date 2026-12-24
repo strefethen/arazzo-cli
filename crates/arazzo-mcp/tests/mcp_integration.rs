@@ -430,8 +430,11 @@ fn warning_messages(result: &Value) -> Vec<String> {
 #[test]
 fn test_validate_spec_reports_warnings_on_success_envelope() {
     let dir = TempDir::new("warning-only");
+    let source = fs::read_to_string(testdata_path("petstore.openapi.yaml"))
+        .unwrap_or_else(|err| panic!("reading petstore fixture: {err}"));
+    dir.write("petstore.openapi.yaml", &source);
     let spec = json!({"arazzo": "1.1.0", "info": {"title": "Warnings", "version": "1"}, "unknownField": true,
-        "sourceDescriptions": [{"name": "api", "url": testdata_path("petstore.openapi.yaml"), "type": "openapi"}],
+        "sourceDescriptions": [{"name": "api", "url": "petstore.openapi.yaml", "type": "openapi"}],
         "workflows": [{"workflowId": "probe", "steps": [{"stepId": "list-pets", "operationId": "listPets"}]}]});
     let path = dir.write("warnings.arazzo.yaml", &spec.to_string());
     let result = call_validate_spec(&path.to_string_lossy());

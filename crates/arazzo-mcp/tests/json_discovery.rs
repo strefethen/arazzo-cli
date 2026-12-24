@@ -82,7 +82,7 @@ fn recursive_discovery_keeps_sorted_exact_suffixes() {
 #[test]
 fn discovered_json_loads_workflows_without_execution() {
     let dir = TempDir::new();
-    let source = dir.write(
+    dir.write(
         "source.openapi.json",
         &json!({
             "openapi": "3.0.3",
@@ -94,7 +94,7 @@ fn discovered_json_loads_workflows_without_execution() {
     let spec = json!({
         "arazzo": "1.1.0",
         "info": {"title": "Local workflow", "version": "1.0.0"},
-        "sourceDescriptions": [{"name": "api", "url": source, "type": "openapi"}],
+        "sourceDescriptions": [{"name": "api", "url": "../source.openapi.json", "type": "openapi"}],
         "workflows": [{"workflowId": "json-workflow", "steps": [{"stepId": "ping-step", "operationId": "ping"}]}]
     });
     let spec_path = dir.write("nested/workflow.arazzo.json", &spec.to_string());
