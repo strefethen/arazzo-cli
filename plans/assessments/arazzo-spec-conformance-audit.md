@@ -9,7 +9,7 @@
 Eleven deviations in the original pass, F1–F11 below. Two cause a conformant
 document to fail outright or silently misbehave; the rest are unenforced
 constraints, ignored fields, non-conformant output, and undocumented
-extensions. Later passes added F12–F26 — see the addenda at the end, which also
+extensions. Later passes added F12–F27 — see the addenda at the end, which also
 record which findings have since been closed.
 
 **2026-10-15 F1/F5 resolution:** standard operation IDs and canonical

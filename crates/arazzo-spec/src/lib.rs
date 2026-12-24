@@ -496,7 +496,11 @@ struct StepSerde {
     on_success: Vec<OnAction>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     on_failure: Vec<OnAction>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_declared_outputs"
+    )]
     outputs: Option<BTreeMap<String, OutputValue>>,
     #[serde(
         flatten,
@@ -506,6 +510,12 @@ struct StepSerde {
         deserialize_with = "deserialize_vendor_extensions"
     )]
     extensions: VendorExtensions,
+}
+
+fn deserialize_declared_outputs<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<BTreeMap<String, OutputValue>>, D::Error> {
+    BTreeMap::deserialize(deserializer).map(Some)
 }
 
 impl Serialize for Step {

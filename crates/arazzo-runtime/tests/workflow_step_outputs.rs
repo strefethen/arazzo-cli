@@ -457,8 +457,12 @@ async fn attempt_declared(call_outputs: Value, probe: Step) -> Run {
         match url.split('?').next().unwrap_or_default() {
             "/child" => MockHttpResponse::json(200, r#"{"v":"seven","o":{"n":"deep"}}"#),
             "/b" => MockHttpResponse {
+                headers: BTreeMap::from([(
+                    "Content-Type".to_string(),
+                    "application/octet-stream".to_string(),
+                )]),
                 body: "RAWBYTES".to_string(),
-                ..MockHttpResponse::empty(200)
+                status: 200,
             },
             _ => MockHttpResponse::empty(200),
         }
@@ -467,6 +471,7 @@ async fn attempt_declared(call_outputs: Value, probe: Step) -> Run {
     child.outputs = BTreeMap::from([
         ("v".to_string(), "$response.body#/v".into()),
         ("o".to_string(), "$response.body#/o".into()),
+        ("hole".to_string(), "$response.body#/absent".into()),
     ]);
     let mut raw = http_step("raw", "b");
     raw.outputs = BTreeMap::from([("raw".to_string(), "$response.body".into())]);
@@ -476,6 +481,7 @@ async fn attempt_declared(call_outputs: Value, probe: Step) -> Run {
         outputs: BTreeMap::from([
             ("v".to_string(), "$steps.child.outputs.v".into()),
             ("o".to_string(), "$steps.child.outputs.o".into()),
+            ("hole".to_string(), "$steps.child.outputs.hole".into()),
             ("secret".to_string(), "$steps.child.outputs.v".into()),
             ("raw".to_string(), "$steps.raw.outputs.raw".into()),
         ]),
@@ -632,4 +638,46 @@ async fn a_declared_output_carries_child_bytes_into_a_later_request_body() {
         .map(|request| request.body)
         .collect();
     assert_eq!(bodies, vec!["RAWBYTES".to_string()]);
+}
+
+#[tokio::test]
+async fn an_unavailable_declared_output_fails_the_step_and_publishes_nothing() {
+    let run = attempt_declared(
+        json!({"kept": "$outputs.v", "text": "$outputs.raw#/x"}),
+        reading_probe(&["kept"]),
+    )
+    .await;
+    let mut checks = Comparisons::default();
+    compare_call_recordings(&mut checks, &run, 0, BTreeMap::new());
+    checks.equal(
+        "failure names the output",
+        run.result
+            .outputs
+            .as_ref()
+            .err()
+            .map(|err| err.message.contains("outputs.text")),
+        Some(true),
+    );
+    checks.equal("no later request", probe_urls(&run), Vec::<String>::new());
+    checks.finish();
+}
+
+#[tokio::test]
+async fn a_declared_output_keeps_an_unresolved_child_value_unresolved() {
+    for declared in [
+        json!("$outputs.hole"),
+        json!({"context": "$outputs.hole", "selector": "", "type": "jsonpointer"}),
+    ] {
+        let run = attempt_declared(
+            json!({"renamed": declared.clone()}),
+            reading_probe(&["renamed"]),
+        )
+        .await;
+        assert_eq!(probe_urls(&run), Vec::<String>::new(), "{declared}");
+        let message = run.result.outputs.as_ref().err().map(|err| &err.message);
+        assert!(
+            message.is_some_and(|message| message.contains("$steps.call.outputs.renamed")),
+            "{declared}: {message:?}"
+        );
+    }
 }

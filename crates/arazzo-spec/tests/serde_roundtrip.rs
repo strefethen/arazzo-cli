@@ -1281,7 +1281,7 @@ workflows: [{workflowId: wf, steps: [{stepId: call, operationPath: /get}]}]
 fn step_outputs_keep_an_explicit_empty_map_distinct_from_omission() {
     for (source, declared, serialized) in [
         ("stepId: a\nworkflowId: w\n", false, false),
-        ("stepId: a\nworkflowId: w\noutputs:\n", false, false),
+        ("stepId: a\nworkflowId: w\noutputs:\n", true, true),
         ("stepId: a\nworkflowId: w\noutputs: {}\n", true, true),
     ] {
         let step: arazzo_spec::Step = match serde_yaml_ng::from_str(source) {
@@ -1295,4 +1295,18 @@ fn step_outputs_keep_an_explicit_empty_map_distinct_from_omission() {
         };
         assert_eq!(written.get("outputs").is_some(), serialized, "{source:?}");
     }
+}
+
+#[test]
+fn step_outputs_refuse_a_written_null() {
+    for source in [
+        "stepId: a\nworkflowId: w\noutputs: ~\n",
+        "stepId: a\nworkflowId: w\noutputs: null\n",
+    ] {
+        let parsed: Result<arazzo_spec::Step, _> = serde_yaml_ng::from_str(source);
+        assert!(parsed.is_err(), "{source:?}");
+    }
+    let parsed: Result<arazzo_spec::Step, _> =
+        serde_json::from_str(r#"{"stepId":"a","workflowId":"w","outputs":null}"#);
+    assert!(parsed.is_err());
 }
