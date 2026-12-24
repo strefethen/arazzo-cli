@@ -33,7 +33,7 @@ fn describe_and_run_select_exact_loaded_file_labels() {
                 source_descriptions: vec![SourceDescription {
                     name: "pets".into(),
                     url: "petstore.openapi.yaml".into(),
-                    type_: SourceType::OpenApi,
+                    type_: Some(SourceType::OpenApi),
                     ..SourceDescription::default()
                 }],
                 workflows: vec![Workflow {

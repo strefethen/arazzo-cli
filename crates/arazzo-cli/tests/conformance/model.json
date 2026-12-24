@@ -25,9 +25,18 @@
       "specAnchors": ["spec/arazzo/v1.1.0.html#source-description-object", "spec/arazzo/v1.1.0.html#schema"],
       "normativeLevels": ["MUST", "OPTIONAL"],
       "claim": "Source Description URL values conform to URI-reference rules and type is optional.",
-      "status": "deviation",
-      "owner": "ac-d15a3",
-      "reason": "Source URL and optional type handling are scheduled in ac-d15a3."
+      "status": "covered",
+      "evidence": {
+        "positive": [
+          "crates/arazzo-validate/tests/source_descriptions.rs#absolute_and_relative_source_urls_are_accepted",
+          "crates/arazzo-validate/tests/source_descriptions.rs#an_omitted_source_type_is_accepted_by_every_source_dependent_check",
+          "crates/arazzo-spec/tests/serde_roundtrip.rs#an_omitted_source_type_stays_omitted_and_a_null_one_is_refused"
+        ],
+        "negative": [
+          "crates/arazzo-validate/tests/source_descriptions.rs#invalid_uri_references_fail_at_the_source_url_path",
+          "crates/arazzo-runtime/tests/source_type_omission.rs#a_target_that_needs_the_source_kind_fails_before_any_request"
+        ]
+      }
     },
     {
       "id": "model.required-any-value-presence",

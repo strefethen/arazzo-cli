@@ -217,7 +217,7 @@ impl EngineBuilder {
                 sd.name.clone(),
                 arazzo_expr::SourceDescriptionContext {
                     url: sd.url.clone(),
-                    type_: sd.type_.as_str().to_string(),
+                    type_: sd.type_.map(|declared| declared.as_str().to_string()),
                 },
             );
         }

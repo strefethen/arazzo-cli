@@ -5084,7 +5084,7 @@ fn relative_source_spec(url: &str, workflows: Vec<Workflow>) -> ArazzoSpec {
     spec.source_descriptions = vec![SourceDescription {
         name: "petstore".to_string(),
         url: url.to_string(),
-        type_: SourceType::OpenApi,
+        type_: Some(SourceType::OpenApi),
         ..SourceDescription::default()
     }];
     spec

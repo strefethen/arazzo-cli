@@ -164,7 +164,7 @@ fn make_spec(base_url: &str) -> ArazzoSpec {
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: fixture_source_url(base_url),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {
@@ -214,7 +214,7 @@ fn make_sensitive_spec(base_url: &str) -> ArazzoSpec {
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: fixture_source_url(base_url),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {
@@ -1152,6 +1152,29 @@ fn test_generate_workflow_guards_colon_bearing_file_name() {
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn describe_workflow_reports_an_omitted_source_type_as_null() {
+    let mut spec = make_spec("http://127.0.0.1:9");
+    spec.source_descriptions[0].type_ = None;
+    let state = rooted_state_from_spec("test.arazzo.yaml", spec);
+    let messages = build_messages(&[
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"0.1"}}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"describe_workflow","arguments":{"workflow_id":"get-data"}}}),
+    ]);
+
+    let mut output = Vec::new();
+    protocol::serve(Cursor::new(messages), &mut output, &state).ok();
+
+    let responses = parse_responses(&output);
+    let detail = extract_tool_text(&responses[1]).unwrap_or(Value::Null);
+    assert_eq!(
+        detail["sources"][0].get("type"),
+        Some(&Value::Null),
+        "{detail}"
+    );
 }
 
 /// Runs the real `arazzo-mcp` binary from `dir`, feeding it `stdin` and

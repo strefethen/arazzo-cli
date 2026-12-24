@@ -139,7 +139,7 @@ paths:
     spec.source_descriptions = vec![SourceDescription {
         name: "local-api".to_string(),
         url: "./openapi.yaml".to_string(),
-        type_: SourceType::OpenApi,
+        type_: Some(SourceType::OpenApi),
         ..SourceDescription::default()
     }];
     (fixture, spec)

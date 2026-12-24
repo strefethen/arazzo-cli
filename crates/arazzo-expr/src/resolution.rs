@@ -443,7 +443,15 @@ pub(crate) fn resolve_parsed(
             match context.source_descriptions.get(name) {
                 Some(source) => match reference {
                     "url" => Resolution::from_option(Some(Value::String(source.url.clone()))),
-                    "type" => Resolution::from_option(Some(Value::String(source.type_.clone()))),
+                    "type" => match &source.type_ {
+                        Some(declared) => {
+                            Resolution::from_option(Some(Value::String(declared.clone())))
+                        }
+                        None => Resolution::missing(
+                            expression,
+                            format!("source description \"{name}\" has an unspecified type"),
+                        ),
+                    },
                     _ => Resolution::missing(expression, format!(
                         "source description reference \"{reference}\" for \"{name}\" cannot be resolved without loaded source document metadata"
                     )),
@@ -658,7 +666,7 @@ mod tests {
                 "api".to_owned(),
                 SourceDescriptionContext {
                     url: "https://example.test/openapi.yaml".to_owned(),
-                    type_: "openapi".to_owned(),
+                    type_: Some("openapi".to_owned()),
                 },
             )])
             .into(),

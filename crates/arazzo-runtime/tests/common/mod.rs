@@ -470,7 +470,7 @@ pub fn make_spec(workflows: Vec<Workflow>) -> ArazzoSpec {
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: "http://localhost".to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows,
@@ -492,7 +492,7 @@ pub fn make_spec_with_base(base_url: &str, workflows: Vec<Workflow>) -> ArazzoSp
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: base_url.to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows,

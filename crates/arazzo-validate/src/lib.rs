@@ -21,6 +21,7 @@ mod operation_id_target;
 mod parameter_context;
 mod request_body;
 mod response_charset;
+mod source_descriptions;
 mod step_dependencies;
 mod step_targets;
 mod version;
@@ -1032,42 +1033,7 @@ fn collect_diagnostics(spec: &ArazzoSpec, provenance: &ResolutionProvenance) -> 
         });
     }
 
-    let mut source_names = HashSet::<&str>::new();
-    let mut source_types = HashMap::<&str, SourceType>::new();
-    for (idx, src) in spec.source_descriptions.iter().enumerate() {
-        let path = format!("sourceDescriptions[{idx}]");
-        check_unknown_fields(&path, &src.extensions, &mut diagnostics);
-        if src.name.is_empty() {
-            diagnostics.push(Diagnostic {
-                severity: Severity::Error,
-                kind: ValidationErrorKind::MissingRequiredField,
-                path: format!("{path}.name"),
-                message: format!("{path}.name is required"),
-            });
-        } else if !source_names.insert(&src.name) {
-            diagnostics.push(Diagnostic {
-                severity: Severity::Error,
-                kind: ValidationErrorKind::DuplicateIdentifier,
-                path: format!("{path}.name"),
-                message: format!("{path}.name '{}' is duplicate", src.name),
-            });
-        } else if let Some(diag) = check_identifier_warning(
-            &format!("{path}.name"),
-            &src.name,
-            IdentifierClass::Identifier,
-        ) {
-            diagnostics.push(diag);
-        }
-        source_types.insert(src.name.as_str(), src.type_);
-        if src.url.is_empty() {
-            diagnostics.push(Diagnostic {
-                severity: Severity::Error,
-                kind: ValidationErrorKind::MissingRequiredField,
-                path: format!("{path}.url"),
-                message: format!("{path}.url is required"),
-            });
-        }
-    }
+    let source_types = source_descriptions::check(&spec.source_descriptions, &mut diagnostics);
 
     if let Some(components) = &spec.components {
         check_unknown_fields("components", &components.extensions, &mut diagnostics);
@@ -1239,14 +1205,21 @@ fn collect_diagnostics(spec: &ArazzoSpec, provenance: &ResolutionProvenance) -> 
                             "{path}.dependsOn references unknown sourceDescription \"{source_name}\""
                         ),
                     }),
-                    Some(SourceType::Arazzo) => diagnostics.push(Diagnostic::warning(
+                    Some(Some(SourceType::Arazzo)) => diagnostics.push(Diagnostic::warning(
                         ValidationErrorKind::UnsupportedDependencyScope,
                         dependency_path,
                         format!(
                             "{path}.dependsOn external workflow \"{workflow_id}\" from Arazzo source \"{source_name}\" is valid but cannot be checked because external Arazzo documents are not loaded"
                         ),
                     )),
-                    Some(source_type) => diagnostics.push(Diagnostic {
+                    Some(None) => diagnostics.push(Diagnostic::warning(
+                        ValidationErrorKind::UnsupportedDependencyScope,
+                        dependency_path,
+                        format!(
+                            "{path}.dependsOn external workflow \"{workflow_id}\" from sourceDescription \"{source_name}\" cannot be checked because the source has an unspecified type and external Arazzo documents are not loaded"
+                        ),
+                    )),
+                    Some(Some(source_type)) => diagnostics.push(Diagnostic {
                         severity: Severity::Error,
                         kind: ValidationErrorKind::InvalidReference,
                         path: dependency_path,

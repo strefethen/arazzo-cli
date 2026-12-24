@@ -88,7 +88,7 @@ pub fn generate_crud(
         source_descriptions: vec![SourceDescription {
             name: source_name,
             url: document_url.to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows,

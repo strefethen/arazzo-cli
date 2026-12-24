@@ -33,7 +33,10 @@ pub(crate) fn check(
     else {
         return;
     };
-    if source.type_ == SourceType::AsyncApi {
+    let Some(source_type) = source.type_ else {
+        return;
+    };
+    if source_type == SourceType::AsyncApi {
         return;
     }
 
@@ -43,8 +46,7 @@ pub(crate) fn check(
             kind: ValidationErrorKind::InvalidAsyncStep,
             path: format!("{step_path}.channelPath"),
             message: format!(
-                "channelPath must reference an asyncapi source; source \"{source_name}\" is type {}",
-                source.type_
+                "channelPath must reference an asyncapi source; source \"{source_name}\" is type {source_type}"
             ),
         });
     } else {
@@ -58,8 +60,7 @@ pub(crate) fn check(
                     kind: ValidationErrorKind::InvalidAsyncStep,
                     path: format!("{step_path}.{field}"),
                     message: format!(
-                        "{field} is only applicable to asyncapi steps; source \"{source_name}\" is type {}",
-                        source.type_
+                        "{field} is only applicable to asyncapi steps; source \"{source_name}\" is type {source_type}"
                     ),
                 });
             }

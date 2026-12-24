@@ -168,7 +168,7 @@ impl DocumentSet {
         &mut self,
         sd: &SourceDescription,
     ) -> Result<Option<BoundDocument>, RuntimeError> {
-        if sd.type_ != SourceType::OpenApi {
+        if sd.type_ != Some(SourceType::OpenApi) {
             return Ok(None);
         }
         let authored_is_relative = is_relative_reference(&sd.url);
@@ -344,7 +344,8 @@ pub(super) fn local_source_paths(spec: &ArazzoSpec, base_dir: &Path) -> Vec<(Str
     spec.source_descriptions
         .iter()
         .filter(|sd| {
-            matches!(sd.type_, SourceType::OpenApi | SourceType::AsyncApi) && !sd.url.is_empty()
+            matches!(sd.type_, Some(SourceType::OpenApi | SourceType::AsyncApi))
+                && !sd.url.is_empty()
         })
         .filter_map(|sd| {
             let resolved = match Url::parse(&sd.url) {

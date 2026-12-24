@@ -201,6 +201,13 @@ impl std::fmt::Display for SourceType {
     }
 }
 
+fn deserialize_declared_source_type<'de, D>(deserializer: D) -> Result<Option<SourceType>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    SourceType::deserialize(deserializer).map(Some)
+}
+
 /// API source descriptor.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -209,8 +216,13 @@ pub struct SourceDescription {
     pub name: String,
     #[serde(default)]
     pub url: String,
-    #[serde(rename = "type")]
-    pub type_: SourceType,
+    #[serde(
+        rename = "type",
+        default,
+        deserialize_with = "deserialize_declared_source_type",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub type_: Option<SourceType>,
     #[serde(
         flatten,
         default,

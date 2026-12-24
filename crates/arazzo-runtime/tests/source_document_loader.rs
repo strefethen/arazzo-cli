@@ -52,7 +52,7 @@ fn spec(url: &str) -> ArazzoSpec {
         source_descriptions: vec![SourceDescription {
             name: "catalog".to_string(),
             url: url.to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {

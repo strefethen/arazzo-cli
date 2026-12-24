@@ -331,7 +331,7 @@ async fn arazzo_11_exhausted_retry_has_no_delay_checkpoint_and_continues_at_late
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: server.base_url.clone(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {
@@ -445,7 +445,7 @@ fn build_engine(base_url: String, controller: Arc<DebugController>) -> arazzo_ru
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: base_url,
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {
@@ -494,7 +494,7 @@ fn build_failure_engine(
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: base_url,
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {
@@ -560,7 +560,7 @@ fn build_retry_engine(
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: base_url,
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {

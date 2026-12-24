@@ -53,7 +53,7 @@
         spec.source_descriptions.push(SourceDescription {
             name: "shared".to_string(),
             url: "https://example.com/shared.arazzo.yaml".to_string(),
-            type_: SourceType::Arazzo,
+            type_: Some(SourceType::Arazzo),
             ..SourceDescription::default()
         });
         spec.workflows[1].depends_on = vec!["$sourceDescriptions.shared.remote".to_string()];
@@ -94,7 +94,7 @@
         spec.source_descriptions.push(SourceDescription {
             name: "shared".to_string(),
             url: "https://example.com/shared.arazzo.yaml".to_string(),
-            type_: SourceType::Arazzo,
+            type_: Some(SourceType::Arazzo),
             ..SourceDescription::default()
         });
         spec.workflows[0].depends_on = vec!["$sourceDescriptions.shared.ready.extra".to_string()];

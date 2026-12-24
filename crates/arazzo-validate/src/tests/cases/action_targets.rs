@@ -77,7 +77,7 @@
         spec.source_descriptions.push(SourceDescription {
             name: "external".to_string(),
             url: "https://example.com/other.arazzo.yaml".to_string(),
-            type_: SourceType::Arazzo,
+            type_: Some(SourceType::Arazzo),
             ..SourceDescription::default()
         });
         spec.workflows[0].steps[0].on_success = vec![OnAction {

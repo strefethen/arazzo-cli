@@ -11,7 +11,7 @@ pub(crate) fn check(
     step: &Step,
     step_path: &str,
     workflow_ids: &HashSet<&str>,
-    source_types: &HashMap<&str, SourceType>,
+    source_types: &HashMap<&str, Option<SourceType>>,
     arazzo_version: &str,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -92,7 +92,7 @@ fn check_workflow(
     value: &str,
     step_path: &str,
     workflow_ids: &HashSet<&str>,
-    source_types: &HashMap<&str, SourceType>,
+    source_types: &HashMap<&str, Option<SourceType>>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let path = format!("{step_path}.workflowId");
@@ -101,7 +101,7 @@ fn check_workflow(
         WorkflowDependency::Local(id) => format!("{path} references unknown local workflow \"{id}\""),
         WorkflowDependency::External { source_name, workflow_id } => match source_types.get(source_name) {
             None => format!("{path} references unknown sourceDescription \"{source_name}\""),
-            Some(SourceType::Arazzo) => {
+            Some(Some(SourceType::Arazzo)) => {
                 diagnostics.push(Diagnostic::warning(
                     ValidationErrorKind::UnsupportedWorkflowId,
                     path.clone(),
@@ -109,7 +109,15 @@ fn check_workflow(
                 ));
                 return;
             }
-            Some(source_type) => format!("{path} sourceDescription \"{source_name}\" has type {source_type}, expected type arazzo"),
+            Some(None) => {
+                diagnostics.push(Diagnostic::warning(
+                    ValidationErrorKind::UnsupportedWorkflowId,
+                    path.clone(),
+                    format!("{path} sourceDescription \"{source_name}\" has an unspecified type, and this runtime does not load external Arazzo documents; running this step will fail"),
+                ));
+                return;
+            }
+            Some(Some(source_type)) => format!("{path} sourceDescription \"{source_name}\" has type {source_type}, expected type arazzo"),
         },
         WorkflowDependency::Invalid => {
             diagnostics.push(Diagnostic {

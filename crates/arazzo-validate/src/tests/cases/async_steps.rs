@@ -25,7 +25,7 @@
             ] {
                 let mut spec = valid_spec();
                 spec.arazzo = "1.1.0".into();
-                spec.source_descriptions[0].type_ = source_type;
+                spec.source_descriptions[0].type_ = Some(source_type);
                 let step = &mut spec.workflows[0].steps[0];
                 step.target = Some(target);
                 step.action = action;
@@ -119,7 +119,7 @@
     #[test]
     fn validate_async_channel_step_and_timeout_boundaries() {
         let mut spec = valid_spec();
-        spec.source_descriptions[0].type_ = SourceType::AsyncApi;
+        spec.source_descriptions[0].type_ = Some(SourceType::AsyncApi);
         spec.workflows[0].steps[0].target = Some(StepTarget::ChannelPath(
             "{$sourceDescriptions.api.url}#/channels/events".to_string(),
         ));
@@ -137,7 +137,7 @@
     #[test]
     fn validate_async_operation_id_send_step() {
         let mut spec = valid_spec();
-        spec.source_descriptions[0].type_ = SourceType::AsyncApi;
+        spec.source_descriptions[0].type_ = Some(SourceType::AsyncApi);
         let step = &mut spec.workflows[0].steps[0];
         step.target = Some(StepTarget::OperationId(
             "$sourceDescriptions.api.publish".to_string(),

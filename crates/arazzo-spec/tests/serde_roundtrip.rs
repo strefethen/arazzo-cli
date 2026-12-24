@@ -304,9 +304,9 @@ workflows:
             .map(|source| source.type_)
             .collect::<Vec<_>>(),
         [
-            SourceType::OpenApi,
-            SourceType::Arazzo,
-            SourceType::AsyncApi
+            Some(SourceType::OpenApi),
+            Some(SourceType::Arazzo),
+            Some(SourceType::AsyncApi)
         ]
     );
 
@@ -903,7 +903,7 @@ workflows:
     assert_eq!(spec.components, None);
     assert_eq!(spec.info.summary, "");
     assert_eq!(spec.info.description, "");
-    assert_eq!(spec.source_descriptions[0].type_, SourceType::OpenApi);
+    assert_eq!(spec.source_descriptions[0].type_, Some(SourceType::OpenApi));
 
     let workflow = &spec.workflows[0];
     assert_eq!(workflow.summary, "");
@@ -1249,4 +1249,30 @@ workflows:
         param.value.as_literal().is_some(),
         "a mapping without the full context/selector/type contract stays a literal"
     );
+}
+
+#[test]
+fn an_omitted_source_type_stays_omitted_and_a_null_one_is_refused() {
+    let raw = r#"
+arazzo: "1.1.0"
+info: {title: Untyped, version: "1.0.0"}
+sourceDescriptions: [{name: api, url: openapi.yaml}]
+workflows: [{workflowId: wf, steps: [{stepId: call, operationPath: /get}]}]
+"#;
+
+    let spec = parse_spec(raw.as_bytes(), "spec with an untyped source");
+    assert_eq!(spec.source_descriptions[0].type_, None);
+    let serialized = serialize_spec(&spec, "spec with an untyped source");
+    assert!(!serialized.contains("type:"), "{serialized}");
+
+    for invalid in ["null", "graphql"] {
+        let typed = raw.replace(
+            "url: openapi.yaml",
+            &format!("url: openapi.yaml, type: {invalid}"),
+        );
+        assert!(
+            serde_yaml_ng::from_str::<ArazzoSpec>(&typed).is_err(),
+            "type: {invalid}"
+        );
+    }
 }

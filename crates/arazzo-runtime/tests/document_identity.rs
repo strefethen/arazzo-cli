@@ -118,7 +118,7 @@ fn spec_with(self_uri: Option<&str>, source_url: &str) -> ArazzoSpec {
         source_descriptions: vec![SourceDescription {
             name: SOURCE.to_string(),
             url: source_url.to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {

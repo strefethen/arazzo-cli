@@ -51,7 +51,7 @@ fn spec_with(workflows: Vec<Workflow>) -> ArazzoSpec {
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: BASE.to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows,

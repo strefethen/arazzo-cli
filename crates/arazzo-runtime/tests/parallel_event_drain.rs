@@ -112,7 +112,7 @@ fn spec(workflow_id: &str, steps: Vec<Step>) -> ArazzoSpec {
         source_descriptions: vec![SourceDescription {
             name: "fixture".to_string(),
             url: "fixture.openapi.yaml".to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {

@@ -24,13 +24,13 @@ fn spec_with(operation_path: &str) -> ArazzoSpec {
             SourceDescription {
                 name: "primary".to_string(),
                 url: "https://descriptions.example.test/primary.yaml".to_string(),
-                type_: SourceType::OpenApi,
+                type_: Some(SourceType::OpenApi),
                 ..SourceDescription::default()
             },
             SourceDescription {
                 name: "secondary".to_string(),
                 url: "https://descriptions.example.test/secondary.yaml".to_string(),
-                type_: SourceType::OpenApi,
+                type_: Some(SourceType::OpenApi),
                 ..SourceDescription::default()
             },
         ],

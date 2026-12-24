@@ -551,11 +551,15 @@ fn resolve_operation(
                 step.step_id
             ))
         })?;
-    if source.type_ != SourceType::AsyncApi {
+    if source.type_ != Some(SourceType::AsyncApi) {
         return Err(early.unsupported(format!(
             "step \"{}\": action: receive needs an asyncapi source, but sourceDescription \
-             \"{source_name}\" is of type \"{}\"",
-            step.step_id, source.type_
+             \"{source_name}\" {}",
+            step.step_id,
+            source.type_.map_or_else(
+                || "has an unspecified type".to_string(),
+                |declared| format!("is of type \"{declared}\"")
+            )
         )));
     }
     let loaded =

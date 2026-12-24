@@ -167,7 +167,12 @@ pub struct SourceInfo {
     pub name: String,
     pub url: String,
     #[serde(rename = "type")]
-    pub type_: String,
+    #[schemars(schema_with = "nullable_string_schema")]
+    pub type_: Option<String>,
+}
+
+fn nullable_string_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    generator.subschema_for::<Option<String>>()
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -815,7 +820,7 @@ pub fn build_sources(spec: &ArazzoSpec) -> Vec<SourceInfo> {
         .map(|src| SourceInfo {
             name: src.name.clone(),
             url: src.url.clone(),
-            type_: src.type_.to_string(),
+            type_: src.type_.map(|declared| declared.to_string()),
         })
         .collect()
 }

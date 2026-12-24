@@ -245,7 +245,10 @@ impl OperationLookup<'_> {
         // arazzo type sourceDescription"*. An arazzo document holds workflows,
         // so no operationId can name one and the remedy is a different field,
         // not a different runtime.
-        if source.type_ == SourceType::Arazzo {
+        let Some(declared) = source.type_ else {
+            return Err(untyped_source("operationId", target, source_name));
+        };
+        if declared == SourceType::Arazzo {
             return Err(RuntimeError::new(
                 RuntimeErrorKind::UnsupportedSourceDescriptionType,
                 format!(
@@ -253,8 +256,7 @@ impl OperationLookup<'_> {
                      type is \"{declared}\"; an arazzo source describes workflows rather than \
                      operations, so the specification does not let an operationId reference one \
                      — workflowId is the specification-correct field for workflow references, but \
-                     cross-document workflow references are unsupported by this runtime",
-                    declared = source.type_,
+                     cross-document workflow references are unsupported by this runtime"
                 ),
             ));
         }
@@ -264,14 +266,13 @@ impl OperationLookup<'_> {
         // example, so an asyncapi source naming an operation is conformant
         // Arazzo. Nothing here implements AsyncAPI transport, and the message
         // says whose limit it is.
-        if source.type_ != SourceType::OpenApi {
+        if declared != SourceType::OpenApi {
             return Err(RuntimeError::new(
                 RuntimeErrorKind::UnsupportedSourceDescriptionType,
                 format!(
                     "operationId \"{target}\" names sourceDescription \"{source_name}\", whose \
                      type is \"{declared}\"; this runtime resolves an operationId only against a \
                      source of type \"{expected}\"",
-                    declared = source.type_,
                     expected = SourceType::OpenApi,
                 ),
             ));
@@ -308,7 +309,7 @@ impl OperationLookup<'_> {
             .spec
             .source_descriptions
             .iter()
-            .filter(|sd| sd.type_ != SourceType::Arazzo)
+            .filter(|sd| sd.type_ != Some(SourceType::Arazzo))
             .map(|sd| sd.name.as_str())
             .collect();
         match sources.as_slice() {
@@ -331,9 +332,12 @@ impl OperationLookup<'_> {
         let source = self.spec.source_descriptions.iter().find(|sd| sd.name == source_name)
             .ok_or_else(|| RuntimeError::new(RuntimeErrorKind::SourceDescriptionNotFound,
                 format!("sourceDescription \"{source_name}\" referenced by operationPath \"{target}\" was not found")))?;
-        if source.type_ != SourceType::OpenApi {
+        let Some(declared) = source.type_ else {
+            return Err(untyped_source("operationPath", target, source_name));
+        };
+        if declared != SourceType::OpenApi {
             return Err(RuntimeError::new(RuntimeErrorKind::UnsupportedSourceDescriptionType,
-                format!("operationPath \"{target}\" names sourceDescription \"{source_name}\" of type \"{}\"; this runtime resolves operation pointers only against OpenAPI documents", source.type_)));
+                format!("operationPath \"{target}\" names sourceDescription \"{source_name}\" of type \"{declared}\"; this runtime resolves operation pointers only against OpenAPI documents")));
         }
         let document = self.documents.get(source_name).ok_or_else(|| {
             RuntimeError::new(
@@ -443,6 +447,16 @@ pub(super) fn bind_openapi(
 /// Naming every definition is the point: the previous index kept only the last
 /// one indexed, so a clash between two documents was invisible until the
 /// request arrived at the wrong host.
+fn untyped_source(field: &str, target: &str, source_name: &str) -> RuntimeError {
+    RuntimeError::new(
+        RuntimeErrorKind::UnsupportedSourceDescriptionType,
+        format!(
+            "{field} \"{target}\" names sourceDescription \"{source_name}\", which has an unspecified \
+             type; this runtime does not infer one, so declare type \"openapi\""
+        ),
+    )
+}
+
 fn ambiguous_operation_id(target: &str, entries: &[&OperationEntry]) -> RuntimeError {
     // Deduplicated, because one document defining the same operationId under
     // two paths is a real case and naming that document twice reads as a bug

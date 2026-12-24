@@ -171,7 +171,7 @@ mod tests {
             source_descriptions: vec![SourceDescription {
                 name: "test".to_string(),
                 url: "http://localhost".to_string(),
-                type_: SourceType::OpenApi,
+                type_: Some(SourceType::OpenApi),
                 ..SourceDescription::default()
             }],
             workflows,
@@ -338,7 +338,7 @@ mod tests {
             source_descriptions: vec![SourceDescription {
                 name: "test".to_string(),
                 url: base_url.to_string(),
-                type_: SourceType::OpenApi,
+                type_: Some(SourceType::OpenApi),
                 ..SourceDescription::default()
             }],
             workflows,

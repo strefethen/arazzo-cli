@@ -153,7 +153,10 @@
           "type": "string"
         },
         "type": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

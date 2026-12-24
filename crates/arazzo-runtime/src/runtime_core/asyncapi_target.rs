@@ -209,7 +209,10 @@ pub(super) fn load_local_asyncapi(
             "named source description is absent",
         )
     })?;
-    if sources.next().is_some() || source.type_ != SourceType::AsyncApi || source.url.is_empty() {
+    if sources.next().is_some()
+        || source.type_ != Some(SourceType::AsyncApi)
+        || source.url.is_empty()
+    {
         return Err(ResolveError::new(
             ResolveErrorKind::InvalidTarget,
             target,

@@ -156,7 +156,7 @@ fn expected_root(count: usize) -> ArazzoSpec {
         source_descriptions: vec![SourceDescription {
             name: "api".to_owned(),
             url: "openapi.yaml".to_owned(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {

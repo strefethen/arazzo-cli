@@ -129,7 +129,7 @@ fn build_sources(spec: &ArazzoSpec) -> Vec<Value> {
             json!({
                 "name": src.name,
                 "url": src.url,
-                "type": src.type_.to_string(),
+                "type": src.type_.map(|declared| declared.to_string()),
             })
         })
         .collect()

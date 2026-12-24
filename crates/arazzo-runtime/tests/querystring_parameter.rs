@@ -59,7 +59,7 @@ fn spec_with(
             .map(|(name, _)| SourceDescription {
                 name: (*name).to_string(),
                 url: format!("https://descriptions.example.test/{name}.yaml"),
-                type_: SourceType::OpenApi,
+                type_: Some(SourceType::OpenApi),
                 ..SourceDescription::default()
             })
             .collect(),

@@ -4,7 +4,7 @@
         spec.source_descriptions.push(SourceDescription {
             name: "api".to_string(),
             url: "https://other.example.com".to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         });
         let errs = expect_validation_errors(validate(&spec));
@@ -54,7 +54,7 @@ workflows:
     #[test]
     fn validate_source_type_arazzo() {
         let mut spec = valid_spec();
-        spec.source_descriptions[0].type_ = SourceType::Arazzo;
+        spec.source_descriptions[0].type_ = Some(SourceType::Arazzo);
         let result = validate(&spec);
         if let Err(err) = result {
             panic!("expected no error, got: {err}");

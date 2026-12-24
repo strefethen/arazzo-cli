@@ -79,7 +79,7 @@ workflows:
             source_descriptions: vec![SourceDescription {
                 name: "api".to_string(),
                 url: "https://example.com".to_string(),
-                type_: SourceType::OpenApi,
+                type_: Some(SourceType::OpenApi),
                 ..SourceDescription::default()
             }],
             workflows: vec![Workflow {
@@ -349,7 +349,7 @@ workflows: []
 
         assert_eq!(spec.arazzo, "1.1.0");
         assert_eq!(spec.source_descriptions.len(), 1);
-        assert_eq!(spec.source_descriptions[0].type_, SourceType::AsyncApi);
+        assert_eq!(spec.source_descriptions[0].type_, Some(SourceType::AsyncApi));
         assert_eq!(spec.workflows[0].workflow_id, "inspect-source");
     }
 

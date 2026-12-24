@@ -864,13 +864,13 @@ async fn source_descriptions_url_expression() {
             SourceDescription {
                 name: "primary".to_string(),
                 url: "http://localhost".to_string(),
-                type_: SourceType::OpenApi,
+                type_: Some(SourceType::OpenApi),
                 ..SourceDescription::default()
             },
             SourceDescription {
                 name: "secondary".to_string(),
                 url: "https://api.example.com".to_string(),
-                type_: SourceType::AsyncApi,
+                type_: Some(SourceType::AsyncApi),
                 ..SourceDescription::default()
             },
         ],
@@ -955,13 +955,13 @@ async fn multiple_source_descriptions_routing() {
             SourceDescription {
                 name: "api1".to_string(),
                 url: "https://api1.example.com".to_string(),
-                type_: SourceType::OpenApi,
+                type_: Some(SourceType::OpenApi),
                 ..SourceDescription::default()
             },
             SourceDescription {
                 name: "api2".to_string(),
                 url: "https://api2.example.com".to_string(),
-                type_: SourceType::OpenApi,
+                type_: Some(SourceType::OpenApi),
                 ..SourceDescription::default()
             },
         ],

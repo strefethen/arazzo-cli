@@ -34,7 +34,7 @@ fn source(name: &str, url: &str) -> SourceDescription {
     SourceDescription {
         name: name.into(),
         url: url.into(),
-        type_: SourceType::OpenApi,
+        type_: Some(SourceType::OpenApi),
         ..SourceDescription::default()
     }
 }

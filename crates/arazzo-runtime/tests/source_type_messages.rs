@@ -11,7 +11,7 @@ async fn arazzo_operation_error_does_not_recommend_external_workflow() {
         source_descriptions: vec![SourceDescription {
             name: "child".into(),
             url: "child.yaml".into(),
-            type_: SourceType::Arazzo,
+            type_: Some(SourceType::Arazzo),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {

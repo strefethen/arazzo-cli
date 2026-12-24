@@ -57,7 +57,7 @@ fn builder(base: &str, path: &str, steps: Vec<Step>) -> EngineBuilder {
         source_descriptions: vec![SourceDescription {
             name: "api".to_string(),
             url: SOURCE.to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {

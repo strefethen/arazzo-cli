@@ -112,7 +112,7 @@ fn build_debug_engine() -> (arazzo_runtime::Engine, Arc<DebugController>) {
         source_descriptions: vec![SourceDescription {
             name: "test".to_string(),
             url: "http://localhost".to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![

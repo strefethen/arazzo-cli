@@ -197,7 +197,7 @@ fn spec_with(targets: Vec<StepTarget>) -> ArazzoSpec {
         source_descriptions: vec![SourceDescription {
             name: SOURCE.to_string(),
             url: DOCUMENT.to_string(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..SourceDescription::default()
         }],
         workflows: vec![Workflow {

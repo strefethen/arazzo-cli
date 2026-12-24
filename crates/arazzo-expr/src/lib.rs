@@ -103,7 +103,7 @@ pub struct WorkflowEvalState {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceDescriptionContext {
     pub url: String,
-    pub type_: String,
+    pub type_: Option<String>,
 }
 
 /// What a `$request.body` or `$response.body` reference finds. The unavailable
@@ -947,7 +947,7 @@ mod tests {
             "petstore".to_string(),
             SourceDescriptionContext {
                 url: "https://api.example.com/openapi.yaml".to_string(),
-                type_: "openapi".to_string(),
+                type_: Some("openapi".to_string()),
             },
         );
         let eval = ExpressionEvaluator::new(ctx);
@@ -969,7 +969,7 @@ mod tests {
             "petstore".to_string(),
             SourceDescriptionContext {
                 url: "https://api.example.com/openapi.yaml".to_string(),
-                type_: "openapi".to_string(),
+                type_: Some("openapi".to_string()),
             },
         );
         let eval = ExpressionEvaluator::new(ctx);

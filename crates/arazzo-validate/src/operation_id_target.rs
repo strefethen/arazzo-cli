@@ -27,7 +27,7 @@ const QUALIFICATION_REQUIREMENT: &str = "If multiple (non arazzo type) sourceDes
 pub(crate) fn check(
     value: &str,
     step_path: &str,
-    source_types: &HashMap<&str, SourceType>,
+    source_types: &HashMap<&str, Option<SourceType>>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let path = format!("{step_path}.operationId");
@@ -35,7 +35,7 @@ pub(crate) fn check(
         OperationIdTarget::Bare(name) => {
             let operation_sources = source_types
                 .values()
-                .filter(|source_type| **source_type != SourceType::Arazzo)
+                .filter(|source_type| **source_type != Some(SourceType::Arazzo))
                 .count();
             if operation_sources < 2 {
                 return;
@@ -57,7 +57,7 @@ pub(crate) fn check(
                         "{path} \"{value}\" references unknown sourceDescription \"{source_name}\""
                     ),
                 ),
-                Some(SourceType::Arazzo) => (
+                Some(Some(SourceType::Arazzo)) => (
                     ValidationErrorKind::InvalidReference,
                     format!(
                         "{path} \"{value}\" names sourceDescription \"{source_name}\", which has \
@@ -65,7 +65,7 @@ pub(crate) fn check(
                          workflowId to reference its workflows"
                     ),
                 ),
-                Some(SourceType::OpenApi | SourceType::AsyncApi) => return,
+                Some(Some(SourceType::OpenApi | SourceType::AsyncApi) | None) => return,
             }
         }
         OperationIdTarget::Malformed(reason) => (

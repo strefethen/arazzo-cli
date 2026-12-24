@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `sourceDescriptions[].type` is optional, as Arazzo 1.1.0 allows. `show`, `catalog` and MCP `describe_workflow` report an omitted type as `null`, and `$sourceDescriptions.<name>.type` resolves to null. No kind is inferred, so a step that needs one fails before sending anything.
+- A `sourceDescriptions[].url` that is not a URI-reference now fails validation.
+- Rust API: `SourceDescription::type_` and `SourceDescriptionContext::type_` are `Option`, and `SourceDescription::default()` no longer implies `openapi`.
+
 ### Fixed
 
 - A step with `workflowId` now receives the workflow's `parameters` as child inputs, with step-level overrides. When two declarations share a name, the last one in effective order supplies the input.

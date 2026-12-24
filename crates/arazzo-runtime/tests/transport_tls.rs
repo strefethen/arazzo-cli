@@ -174,7 +174,7 @@ async fn tls_second_host_still_verified_in_same_run() {
         .push(arazzo_spec::SourceDescription {
             name: "verified".to_string(),
             url: verified.base_url.clone(),
-            type_: arazzo_spec::SourceType::OpenApi,
+            type_: Some(arazzo_spec::SourceType::OpenApi),
             ..arazzo_spec::SourceDescription::default()
         });
     let engine = match common::fixture_engine_builder(spec)

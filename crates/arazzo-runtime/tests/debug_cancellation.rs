@@ -144,7 +144,7 @@ async fn check_cancellation(case: &str) {
         source_descriptions: vec![SourceDescription {
             name: "test".into(),
             url: server.base_url.clone(),
-            type_: SourceType::OpenApi,
+            type_: Some(SourceType::OpenApi),
             ..Default::default()
         }],
         workflows: vec![Workflow {

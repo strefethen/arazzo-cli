@@ -103,7 +103,7 @@ fn openapi_source(name: &str, file: &str) -> SourceDescription {
     SourceDescription {
         name: name.to_string(),
         url: file.to_string(),
-        type_: SourceType::OpenApi,
+        type_: Some(SourceType::OpenApi),
         ..SourceDescription::default()
     }
 }
@@ -429,7 +429,7 @@ async fn qualified_target_naming_an_arazzo_source_is_refused_as_non_conformant()
     sources.push(SourceDescription {
         name: "flows".to_string(),
         url: "other.arazzo.yaml".to_string(),
-        type_: SourceType::Arazzo,
+        type_: Some(SourceType::Arazzo),
         ..SourceDescription::default()
     });
     let err = refusal(
@@ -475,7 +475,7 @@ async fn qualified_target_naming_an_asyncapi_source_is_refused_as_a_runtime_limi
     sources.push(SourceDescription {
         name: "events".to_string(),
         url: "other.asyncapi.yaml".to_string(),
-        type_: SourceType::AsyncApi,
+        type_: Some(SourceType::AsyncApi),
         ..SourceDescription::default()
     });
     let err = refusal(
@@ -590,7 +590,7 @@ async fn arazzo_sources_do_not_make_a_bare_operation_id_ambiguous() {
         SourceDescription {
             name: "flows".to_string(),
             url: "other.arazzo.yaml".to_string(),
-            type_: SourceType::Arazzo,
+            type_: Some(SourceType::Arazzo),
             ..SourceDescription::default()
         },
     ];
@@ -859,7 +859,7 @@ async fn qualified_target_with_explicit_send_action_is_refused_by_admission() {
     sources.push(SourceDescription {
         name: "events".to_string(),
         url: "other.asyncapi.yaml".to_string(),
-        type_: SourceType::AsyncApi,
+        type_: Some(SourceType::AsyncApi),
         ..SourceDescription::default()
     });
     let mut spec = spec_with(sources, "$sourceDescriptions.events.placeOrder");

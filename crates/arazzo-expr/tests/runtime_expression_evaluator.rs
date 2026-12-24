@@ -39,7 +39,7 @@ fn evaluator() -> ExpressionEvaluator {
             "api".to_owned(),
             SourceDescriptionContext {
                 url: "openapi.yaml".to_owned(),
-                type_: "openapi".to_owned(),
+                type_: Some("openapi".to_owned()),
             },
         )])
         .into(),
