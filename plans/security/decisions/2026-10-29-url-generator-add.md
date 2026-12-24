@@ -3,9 +3,9 @@ type: add
 ecosystem: cargo
 package: url
 version_proposed: 2.5.8
-decision: pending-user-approval
-decision_at: 2026-10-29
-decision_by: codex
+decision: approved-by-steve
+decision_at: 2026-11-20
+decision_by: Steve
 lockfile_delta: proposed direct generator dependency edge only; retain package set and checksums
 ---
 
@@ -56,3 +56,7 @@ approval for promoting a locked artifact to a direct dependency.
 Approval would authorize only this direct edge and the bounded diagnostic
 repair, with package-set/checksum preservation verified before review. It would
 not authorize a package upgrade, new URL policy or any Kafka/AsyncAPI change.
+
+## Approval recorded 2026-11-20
+
+Steve explicitly approved this bounded reuse in the ticket closeout session: “approve”. Approval covers only a direct generator dependency on the existing locked url 2.5.8 artifact and the bounded diagnostic repair in ac-923ea. Preserve the package set, versions and checksums. The missing policy/review baseline warnings above are accepted for this direct-edge promotion. No package installation, Cargo edit or source implementation was performed by this approval-recording pass. Future implementation must recheck the locked artifact and required verification.
