@@ -148,10 +148,19 @@ fn extract_server_url(openapi: &OpenAPI, warnings: &mut Vec<String>) -> Result<S
         }
     }
 
-    if url.starts_with('/') {
-        return Err(format!(
-            "server URL \"{url}\" is relative; use an absolute URL (e.g. https://api.example.com{url})"
-        ));
+    if matches!(
+        url::Url::parse(&url),
+        Err(url::ParseError::RelativeUrlWithoutBase)
+    ) {
+        return Err(if url.starts_with('/') {
+            format!(
+                "server URL \"{url}\" is relative; use an absolute URL (e.g. https://api.example.com{url})"
+            )
+        } else {
+            format!(
+                "server URL \"{url}\" is relative; generate requires an absolute URL (e.g. https://api.example.com/v1)"
+            )
+        });
     }
 
     let url = url.trim_end_matches('/').to_string();

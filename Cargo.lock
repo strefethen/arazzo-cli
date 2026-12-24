@@ -194,6 +194,7 @@ dependencies = [
  "openapiv3",
  "serde_json",
  "serde_yaml_ng",
+ "url",
 ]
 
 [[package]]

@@ -513,10 +513,6 @@ enum ServersField {
 /// Operation levels: the first Server Object's `url`, its variables' defaults
 /// substituted, a trailing `/` trimmed, and a relative reference refused
 /// rather than guessed at.
-///
-/// `generate` repeats the substitution in its typed generation-time
-/// diagnostic, but that diagnostic still treats only a leading `/` as
-/// relative.
 fn read_servers(field: Option<&serde_yaml_ng::Value>) -> ServersField {
     let Some(field) = field else {
         return ServersField::Undeclared;

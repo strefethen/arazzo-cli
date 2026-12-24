@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 arazzo-spec = { path = "../arazzo-spec" }
 openapiv3 = "2"
+url = "2"
 indexmap = "2"
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
