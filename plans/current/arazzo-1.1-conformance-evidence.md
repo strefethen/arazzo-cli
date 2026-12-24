@@ -112,8 +112,9 @@ state: “The `in` field MUST NOT be used.” Preserve those action prohibitions
 Validator adoption must demonstrate parsed/direct acceptance without a Step
 location-prohibition or OpenAPI-only query/querystring-exclusivity diagnostic,
 with operation and action negative controls. Exact `(name, in_)` overlay identity
-is unchanged. This decision does not settle runtime input-name collisions,
-change child-input schemas, or waive any other Parameter constraint.
+is unchanged. Child-input schemas and all other Parameter constraints remain unchanged.
+
+Steve approved the runtime collision policy in [ac-b9701](https://tkt.stevetrefethen.com/docs/ac-tickets/ac-b9701) on 2026-11-19: preserve every canonical effective declaration through evaluation, then insert evaluated values into the existing name-keyed child-input map in effective order. The last effective declaration with an exact matching name wins, including declarations whose locations differ. This is a repository policy, not a claim that the specification defines collision order. No new rejection, input representation, or fallback is introduced. Selection preserves nonmatching inherited declarations; final input mapping may collapse matching names. Verification must cover differing locations and multiple inherited declarations as well as exact Step overrides.
 
 ### Effective Step views are target-neutral model ownership
 
