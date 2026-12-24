@@ -675,7 +675,9 @@ Loaded values reach everything that reads the process environment, including the
 
 Each load is reported on stderr: one line with how many names were set, how many were kept from the environment, and how many lines were ignored, plus a `warning:` naming the line number and reason for each ignored line (no `=`, an empty name, a NUL byte, or an unreadable line). Names and values are never printed. With no `.env`, nothing is printed.
 
-The `$env.VAR_NAME` expression namespace that used to expose those values inside workflow text was removed in 0.4.0. It was an arazzo-cli extension the Arazzo specification does not define, and it handed workflow text read access to the entire process environment. `$env.*` now resolves like any other unknown namespace — `null`, with a warning — and the variable's value never appears in diagnostics. To get a secret or environment-specific value into a workflow, declare a workflow input and pass it at invocation:
+Workflow text cannot read the process environment. The `$env.VAR_NAME` namespace, an arazzo-cli extension the Arazzo specification does not define, was removed in 0.4.0. `validate` and `run` now reject it in required-expression fields and in `{$env.…}` embedded expressions, while direct `$env.…` text in a literal-capable value is sent unchanged, as that text.
+
+To migrate, declare a workflow input, reference it as `$inputs.<name>`, and pass the value explicitly at invocation:
 
 ```yaml
 # In your Arazzo spec
@@ -686,10 +688,17 @@ parameters:
 ```
 
 ```bash
-arazzo-cli run workflow.arazzo.yaml my-workflow -i apiKey="$API_KEY"
+# API_KEY comes from .env: single quotes pass the text $API_KEY to the CLI,
+# which looks the name up after loading .env
+arazzo-cli run workflow.arazzo.yaml my-workflow --input apiKey='$API_KEY'
+
+# API_KEY is already exported in your shell: double quotes let the shell expand it
+arazzo-cli run workflow.arazzo.yaml my-workflow --input apiKey="$API_KEY"
 ```
 
-Inputs keep secrets out of spec files, are declared per workflow rather than ambient, and are portable to other Arazzo tools.
+The shell removes the quotes, so the CLI receives `apiKey=$API_KEY` in the first form. Double quotes cannot read a value that exists only in `.env`, because the shell expands the variable before the CLI loads the file. If the name is set nowhere, the input is the literal text `$API_KEY`.
+
+The caller decides which environment values a workflow receives: only those named on the command line. Inputs keep secrets out of spec files and are declared per workflow.
 
 ## Parallel Execution
 

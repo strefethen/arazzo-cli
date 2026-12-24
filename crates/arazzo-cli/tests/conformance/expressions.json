@@ -76,6 +76,25 @@
           "crates/arazzo-runtime/tests/engine_execution.rs#exhausted_retry_does_not_convert_or_schedule_an_unused_finite_overflow_delay"
         ]
       }
+    },
+    {
+      "id": "expr.runtime-expression-namespace-boundary",
+      "area": "expressions",
+      "authority": "arazzoSpec",
+      "specAnchors": ["spec/arazzo/v1.1.0.html#runtime-expressions"],
+      "grammarRules": ["expression"],
+      "claim": "Only namespaces admitted by the Arazzo Runtime Expression production are executable; direct $env text in literal-capable values remains literal, while $env in required-expression fields or reserved embedded-expression candidates is rejected.",
+      "status": "covered",
+      "evidence": {
+        "positive": [
+          "crates/arazzo-cli/tests/env_expression_security.rs#explicit_inputs_are_the_supported_expression_boundary",
+          "crates/arazzo-cli/tests/env_expression_security.rs#direct_env_text_in_value_source_is_literal"
+        ],
+        "negative": [
+          "crates/arazzo-cli/tests/env_expression_security.rs#validate_rejects_braced_env_expression",
+          "crates/arazzo-cli/tests/env_expression_security.rs#run_rejects_required_env_expression_before_http_or_trace"
+        ]
+      }
     }
   ]
 }

@@ -22,6 +22,7 @@
       "parsing-documents",
       "payload-replacement-object",
       "resolving-uri-fragments",
+      "runtime-expressions",
       "runtime-expressions-in-conditions",
       "schema",
       "selector-object",
@@ -43,7 +44,7 @@
       "stepOutputs",
       "stepCorrelationId"
     ],
-    "allowedGrammarRules": []
+    "allowedGrammarRules": ["expression"]
   },
   "inventory": [
     { "id": "model.version-grammar-feature-set", "area": "model" },
@@ -56,6 +57,7 @@
     { "id": "expr.simple-criterion-grammar", "area": "expressions" },
     { "id": "expr.typed-jsonpath-rejects-gjson", "area": "expressions" },
     { "id": "expr.decimal-retry-after-and-case-insensitive-simple-comparison", "area": "expressions" },
+    { "id": "expr.runtime-expression-namespace-boundary", "area": "expressions" },
     { "id": "runtime.xpath-version-dispatch", "area": "runtime" },
     { "id": "runtime.retry-limit-and-failure-fallthrough", "area": "runtime" },
     { "id": "runtime.typed-criterion-interpolation-and-null", "area": "runtime" },
