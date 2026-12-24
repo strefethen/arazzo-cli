@@ -360,7 +360,7 @@ fn null_querystring_value_is_skipped_silently() {
     assert!(planned.warnings.is_empty(), "{:?}", planned.warnings);
 }
 
-/// `merge_workflow_params` keys on `(name, in)`, so a workflow-level `query`
+/// parameter inheritance keys on `(name, in)`, so a workflow-level `query`
 /// and a step-level `querystring` of the same name do not override one another
 /// — both reach this step. `arazzo-validate` rejects that document; an
 /// unvalidated spec reaching the engine still gets a defined URL, with the
@@ -416,7 +416,7 @@ fn step_level_querystring_overrides_the_inherited_one() {
 }
 
 /// Two `querystring` parameters with different names have different
-/// `merge_workflow_params` keys, so both reach this step. `arazzo-validate`
+/// parameter inheritance keys, so both reach this step. `arazzo-validate`
 /// rejects that document; an unvalidated spec reaching the engine still gets a
 /// defined URL — last one wins — with the discarded parameter named.
 #[test]

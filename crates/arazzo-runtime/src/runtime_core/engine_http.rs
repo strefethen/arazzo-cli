@@ -712,7 +712,7 @@ impl Engine {
         let mut path_params = BTreeMap::<String, String>::new();
         let mut query_params_vec = Vec::<(String, String)>::new();
         // The whole query component, supplied by an `in: querystring` parameter.
-        // Last one wins: `merge_workflow_params` prepends inherited parameters,
+        // Last one wins: `effective_step` puts inherited parameters first,
         // so a step-level declaration overrides a workflow-level one.
         let mut querystring: Option<(String, String)> = None;
         let mut warnings = Vec::<String>::new();
@@ -764,7 +764,7 @@ impl Engine {
                             if let Some((discarded, _)) = &querystring {
                                 // The specification forbids a second `querystring`
                                 // parameter and `arazzo-validate` rejects it;
-                                // `merge_workflow_params` only lets distinct names
+                                // `effective_step` only lets distinct names
                                 // get this far. An unvalidated spec reaching here
                                 // still gets a defined URL — last one wins, which
                                 // is what makes the same-name workflow/step

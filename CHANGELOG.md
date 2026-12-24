@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A step with `workflowId` now receives the workflow's `parameters` as child inputs, with step-level overrides. When two declarations share a name, the last one in effective order supplies the input.
+
 ## [0.14.0] - 2026-12-23
 
 Call an HTTP endpoint that has no OpenAPI description, alone or beside documented operations.

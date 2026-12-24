@@ -144,11 +144,7 @@ impl Engine {
                 let Some(&idx) = steps_to_run.get(run_cursor) else {
                     return Ok(vars.step_values(step_id));
                 };
-                let step = {
-                    let mut s = workflow.steps[idx].clone();
-                    merge_workflow_params(&workflow.parameters, &mut s);
-                    s
-                };
+                let step = effective_step(&workflow, idx)?;
 
                 let begun = self.begin_attempt(exec_ctx, workflow_id, &step).await;
                 exec_ctx.check_cancelled()?;
@@ -341,11 +337,7 @@ impl Engine {
                     break;
                 }
 
-                let step = {
-                    let mut s = workflow.steps[step_index].clone();
-                    merge_workflow_params(&workflow.parameters, &mut s);
-                    s
-                };
+                let step = effective_step(&workflow, step_index)?;
                 self.debug_gate_step(exec_ctx, workflow_id, &step, &vars, depth)
                     .await?;
                 exec_ctx.check_cancelled()?;
@@ -712,11 +704,7 @@ impl Engine {
                         ),
                     ));
                 };
-                let step = {
-                    let mut s = workflow.steps[idx].clone();
-                    merge_workflow_params(&workflow.parameters, &mut s);
-                    s
-                };
+                let step = effective_step(workflow, idx)?;
                 let execution_result = self
                     .execute_step_with_result(exec_ctx, workflow_id, &step, vars, depth)
                     .await;
@@ -990,23 +978,22 @@ struct RetryReferenceContext<'a> {
     depth: usize,
 }
 
-pub(super) fn merge_workflow_params(workflow_params: &[Parameter], step: &mut Step) {
-    if !matches!(&step.target, Some(StepTarget::WorkflowId(_))) && !workflow_params.is_empty() {
-        // Build a set of (name, in_) keys from step params for O(1) lookup.
-        let step_keys: std::collections::HashSet<(&str, Option<&ParamLocation>)> = step
-            .parameters
-            .iter()
-            .map(|p| (p.name.as_str(), p.in_.as_ref()))
-            .collect();
-        // Prepend workflow params that aren't overridden by step params.
-        let mut merged: Vec<Parameter> = workflow_params
-            .iter()
-            .filter(|wp| !step_keys.contains(&(wp.name.as_str(), wp.in_.as_ref())))
-            .cloned()
-            .collect();
-        merged.append(&mut step.parameters);
-        step.parameters = merged;
-    }
+pub(super) fn effective_step(workflow: &Workflow, step_index: usize) -> Result<Step, RuntimeError> {
+    let (Some(step), Some(parameters)) = (
+        workflow.steps.get(step_index),
+        effective_step_parameters(workflow, step_index),
+    ) else {
+        return Err(RuntimeError::new(
+            RuntimeErrorKind::StepNotFound,
+            "invalid step index",
+        ));
+    };
+    let mut step = step.clone();
+    step.parameters = parameters
+        .into_iter()
+        .map(|effective| effective.parameter.clone())
+        .collect();
+    Ok(step)
 }
 
 /// Computes a safe iteration limit for workflow execution that accounts for

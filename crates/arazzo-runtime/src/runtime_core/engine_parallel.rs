@@ -109,9 +109,7 @@ impl Engine {
             let level_vars = vars.clone();
 
             for idx in level.iter().copied() {
-                let step = workflow.steps.get(idx).cloned().ok_or_else(|| {
-                    RuntimeError::new(RuntimeErrorKind::StepNotFound, "invalid step index")
-                })?;
+                let step = effective_step(workflow, idx)?;
                 self.emit_before_step_event(exec_ctx, workflow_id, &step)
                     .await;
             }
@@ -119,13 +117,7 @@ impl Engine {
             // Spawn parallel steps via JoinSet
             let mut join_set = tokio::task::JoinSet::new();
             for idx in level.iter().copied() {
-                let step = {
-                    let mut s = workflow.steps.get(idx).cloned().ok_or_else(|| {
-                        RuntimeError::new(RuntimeErrorKind::StepNotFound, "invalid step index")
-                    })?;
-                    merge_workflow_params(&workflow.parameters, &mut s);
-                    s
-                };
+                let step = effective_step(workflow, idx)?;
                 let engine = self.clone();
                 let workflow = Arc::clone(&shared_workflow);
                 let step_vars = level_vars.clone();

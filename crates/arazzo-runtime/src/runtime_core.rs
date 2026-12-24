@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 use crate::{DebugController, DebugScopes, StepCheckpoint};
 use arazzo_expr::{EvalContext, ExpressionEvaluator};
 use arazzo_spec::{
-    classify_operation_id, classify_operation_path, ActionType, ArazzoSpec, OnAction,
-    OperationIdTarget, OperationPathTarget, OutputValue, ParamLocation, Parameter, SelectorObject,
-    SourceType, Step, StepTarget, SuccessCriterion, ValueSource, Workflow,
-    SUPPORTED_OPERATION_ID_FORMS, SUPPORTED_OPERATION_PATH_FORMS,
+    classify_operation_id, classify_operation_path, effective_step_parameters, ActionType,
+    ArazzoSpec, OnAction, OperationIdTarget, OperationPathTarget, OutputValue, ParamLocation,
+    Parameter, SelectorObject, SourceType, Step, StepTarget, SuccessCriterion, ValueSource,
+    Workflow, SUPPORTED_OPERATION_ID_FORMS, SUPPORTED_OPERATION_PATH_FORMS,
 };
 use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
 use regex::Regex;
@@ -123,7 +123,7 @@ use engine_actions::{
     applicable_actions, effective_retry_limit, ActionBranch, FlowDecision, RetryReference,
     RetrySite, SelectedActionDebugContext,
 };
-use engine_impl::merge_workflow_params;
+use engine_impl::effective_step;
 use engine_trace::{build_trace_response, DebugGateContext};
 pub use error::{RuntimeError, RuntimeErrorKind};
 pub use events::{
