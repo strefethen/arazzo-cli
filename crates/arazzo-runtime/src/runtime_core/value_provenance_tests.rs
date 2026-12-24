@@ -950,8 +950,14 @@ fn legacy_output_projections_retain_typed_xpath_and_dotted_failures() {
     let eval = ExpressionEvaluator::new(super::eval_context::from_vars(&vars, Some(&response)));
     for (expression, unresolved) in [("//id", false), ("//missing", false), ("//*[", true)] {
         let output = OutputValue::RuntimeExpression(expression.into());
-        let (value, warnings, metadata) =
-            evaluate_provenanced_output(&output, &eval, Some(&response), &vars, None).unwrap();
+        let (value, warnings, metadata) = evaluate_provenanced_output(
+            &output,
+            &eval,
+            Some(&response),
+            BlobSources::new(&vars),
+            None,
+        )
+        .unwrap();
         let ordinary = evaluate_output_value_detailed(&output, &eval, Some(&response)).unwrap();
         assert_eq!((value, warnings), ordinary);
         assert_eq!(metadata.unresolved, unresolved, "{expression}");
@@ -965,7 +971,7 @@ fn legacy_output_projections_retain_typed_xpath_and_dotted_failures() {
         &output,
         &eval,
         None,
-        &vars,
+        BlobSources::new(&vars),
         Some(ValueProducer {
             workflow_id: "w",
             step_id: "s",

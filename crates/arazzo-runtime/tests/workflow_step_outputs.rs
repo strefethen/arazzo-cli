@@ -433,3 +433,203 @@ async fn successful_goto_rerun_replaces_output_key_set() {
     );
     checks.finish();
 }
+
+fn step_from(value: Value) -> Step {
+    match serde_json::from_value(value) {
+        Ok(step) => step,
+        Err(err) => panic!("parsing fixture step: {err}"),
+    }
+}
+
+async fn run_declared(call_outputs: Value, probe: Step) -> Run {
+    let run = attempt_declared(call_outputs, probe).await;
+    if let Err(err) = &run.result.outputs {
+        panic!("declared-output fixture must complete: {err}");
+    }
+    run
+}
+
+async fn attempt_declared(call_outputs: Value, probe: Step) -> Run {
+    let requests = new_request_log();
+    let log = Arc::clone(&requests);
+    let server = start_server(move |method, url, headers, body| {
+        record_request(&log, &method, &url, &headers, &body);
+        match url.split('?').next().unwrap_or_default() {
+            "/child" => MockHttpResponse::json(200, r#"{"v":"seven","o":{"n":"deep"}}"#),
+            "/b" => MockHttpResponse {
+                body: "RAWBYTES".to_string(),
+                ..MockHttpResponse::empty(200)
+            },
+            _ => MockHttpResponse::empty(200),
+        }
+    });
+    let mut child = http_step("child", "child");
+    child.outputs = BTreeMap::from([
+        ("v".to_string(), "$response.body#/v".into()),
+        ("o".to_string(), "$response.body#/o".into()),
+    ]);
+    let mut raw = http_step("raw", "b");
+    raw.outputs = BTreeMap::from([("raw".to_string(), "$response.body".into())]);
+    let child_flow = Workflow {
+        workflow_id: "c".to_string(),
+        steps: vec![child, raw],
+        outputs: BTreeMap::from([
+            ("v".to_string(), "$steps.child.outputs.v".into()),
+            ("o".to_string(), "$steps.child.outputs.o".into()),
+            ("secret".to_string(), "$steps.child.outputs.v".into()),
+            ("raw".to_string(), "$steps.raw.outputs.raw".into()),
+        ]),
+        ..Workflow::default()
+    };
+    let call = step_from(json!({
+        "stepId": "call",
+        "workflowId": "c",
+        "outputs": call_outputs,
+    }));
+    let parent = Workflow {
+        workflow_id: "parent".to_string(),
+        steps: vec![call, probe],
+        ..Workflow::default()
+    };
+    let observer = Arc::new(Completions::default());
+    let engine = match common::fixture_engine_builder(make_spec_with_base(
+        &server.base_url,
+        vec![parent, child_flow],
+    ))
+    .trace(true)
+    .observer(Arc::clone(&observer) as Arc<dyn ExecutionObserver>)
+    .build()
+    {
+        Ok(engine) => engine,
+        Err(err) => panic!("building declared-output fixture: {err}"),
+    };
+    let result = engine.execute_collect("parent", BTreeMap::new()).await;
+    Run {
+        result,
+        observer,
+        requests,
+    }
+}
+
+fn reading_probe(names: &[&str]) -> Step {
+    let mut probe = http_step("probe", "check");
+    probe.parameters = names
+        .iter()
+        .map(|name| query(name, &format!("$steps.call.outputs.{name}")))
+        .collect();
+    probe
+}
+
+fn call_warnings(run: &Run) -> Vec<String> {
+    run.result
+        .trace_steps()
+        .into_iter()
+        .filter(|record| record.workflow_id == "parent" && record.step_id == "call")
+        .flat_map(|record| record.warnings.clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn declared_outputs_publish_exactly_their_names_from_child_outputs() {
+    let mut probe = reading_probe(&["direct", "qualified", "selected"]);
+    probe.outputs = BTreeMap::from([("leak".to_string(), "$steps.call.outputs.secret".into())]);
+    let run = run_declared(
+        json!({
+            "direct": "$outputs.v",
+            "qualified": "$workflows.c.outputs.v",
+            "selected": {"context": "$outputs.o", "selector": "/n", "type": "jsonpointer"},
+        }),
+        probe,
+    )
+    .await;
+    let mut checks = Comparisons::default();
+    compare_call_recordings(
+        &mut checks,
+        &run,
+        0,
+        BTreeMap::from([
+            ("direct".to_string(), json!("seven")),
+            ("qualified".to_string(), json!("seven")),
+            ("selected".to_string(), json!("deep")),
+        ]),
+    );
+    checks.equal(
+        "later request",
+        probe_urls(&run),
+        vec!["/check?direct=seven&qualified=seven&selected=deep".to_string()],
+    );
+    let probe_records: Vec<_> = run
+        .result
+        .trace_steps()
+        .into_iter()
+        .filter(|record| record.step_id == "probe")
+        .map(|record| (record.outputs.clone(), record.warnings.clone()))
+        .collect();
+    checks.equal(
+        "undeclared child output has no value",
+        probe_records[0].0.clone(),
+        BTreeMap::from([("leak".to_string(), Value::Null)]),
+    );
+    checks.equal(
+        "undeclared child output warns not found",
+        probe_records[0]
+            .1
+            .iter()
+            .any(|warning| warning.contains("secret")),
+        true,
+    );
+    checks.finish();
+}
+
+#[tokio::test]
+async fn an_unresolvable_declared_output_is_null_with_a_prefixed_warning() {
+    let run = run_declared(json!({"gone": "$outputs.nope"}), reading_probe(&[])).await;
+    let mut checks = Comparisons::default();
+    compare_call_recordings(
+        &mut checks,
+        &run,
+        0,
+        BTreeMap::from([("gone".to_string(), Value::Null)]),
+    );
+    let warnings = call_warnings(&run);
+    checks.equal(
+        "prefixed warning",
+        warnings
+            .iter()
+            .any(|warning| warning.starts_with("output \"gone\": ")),
+        true,
+    );
+    checks.finish();
+}
+
+#[tokio::test]
+async fn an_explicit_empty_outputs_map_publishes_nothing() {
+    let run = attempt_declared(json!({}), reading_probe(&["v"])).await;
+    let mut checks = Comparisons::default();
+    compare_call_recordings(&mut checks, &run, 0, BTreeMap::new());
+    checks.equal(
+        "no request reads an unpublished output",
+        probe_urls(&run),
+        Vec::<String>::new(),
+    );
+    checks.finish();
+}
+
+#[tokio::test]
+async fn a_declared_output_carries_child_bytes_into_a_later_request_body() {
+    let mut probe = http_step("probe", "check");
+    probe.request_body = match serde_json::from_value(json!({
+        "contentType": "application/octet-stream",
+        "payload": "$steps.call.outputs.copy",
+    })) {
+        Ok(body) => Some(body),
+        Err(err) => panic!("parsing fixture request body: {err}"),
+    };
+    let run = run_declared(json!({"copy": "$outputs.raw"}), probe).await;
+    let bodies: Vec<String> = logged_requests(&run.requests)
+        .into_iter()
+        .filter(|request| request.url.starts_with("/check"))
+        .map(|request| request.body)
+        .collect();
+    assert_eq!(bodies, vec!["RAWBYTES".to_string()]);
+}

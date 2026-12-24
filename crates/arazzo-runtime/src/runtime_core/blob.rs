@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use arazzo_expr::{BlobSlot, ExpressionEvaluator, ValueUnavailable};
 use serde_json::Value;
 
+use super::value_provenance::ProvenancedValues;
 use super::{BytesDescriptor, RuntimeError, RuntimeErrorKind, VarStore};
 
 pub(crate) const BYTES_SCOPE_MARKER: &str = "bytes (not viewable until descriptor support)";
@@ -240,7 +241,7 @@ pub(super) struct BlobSources<'a> {
     pub(super) vars: &'a VarStore,
     pub(super) request_body: Option<&'a Blob>,
     pub(super) response_body: Option<&'a Blob>,
-    pub(super) outputs: Option<&'a BTreeMap<String, Blob>>,
+    pub(super) outputs: Option<&'a ProvenancedValues>,
 }
 
 impl<'a> BlobSources<'a> {
@@ -266,7 +267,10 @@ impl<'a> BlobSources<'a> {
         let blob = match &slot {
             BlobSlot::RequestBody => self.request_body.cloned(),
             BlobSlot::ResponseBody => self.response_body.cloned(),
-            BlobSlot::Output { name } => self.outputs.and_then(|blobs| blobs.get(name)).cloned(),
+            BlobSlot::Output { name } => self
+                .outputs
+                .and_then(|outputs| outputs.blobs.get(name))
+                .cloned(),
             slot => self.vars.blob(slot),
         };
         blob.map(Some).ok_or_else(|| ValueUnavailable {

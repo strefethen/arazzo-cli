@@ -452,7 +452,14 @@ pub struct Step {
     pub on_success: Vec<OnAction>,
     pub on_failure: Vec<OnAction>,
     pub outputs: BTreeMap<String, OutputValue>,
+    pub declares_empty_outputs: bool,
     pub extensions: VendorExtensions,
+}
+
+impl Step {
+    pub fn declares_outputs(&self) -> bool {
+        self.declares_empty_outputs || !self.outputs.is_empty()
+    }
 }
 
 /// Serde helper that mirrors the flat YAML/JSON shape of a Step.
@@ -489,8 +496,8 @@ struct StepSerde {
     on_success: Vec<OnAction>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     on_failure: Vec<OnAction>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    outputs: BTreeMap<String, OutputValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    outputs: Option<BTreeMap<String, OutputValue>>,
     #[serde(
         flatten,
         default,
@@ -539,7 +546,7 @@ impl Serialize for Step {
             success_criteria: self.success_criteria.clone(),
             on_success: self.on_success.clone(),
             on_failure: self.on_failure.clone(),
-            outputs: self.outputs.clone(),
+            outputs: self.declares_outputs().then(|| self.outputs.clone()),
             extensions,
         }
         .serialize(serializer)
@@ -594,7 +601,8 @@ impl<'de> Deserialize<'de> for Step {
             success_criteria: raw.success_criteria,
             on_success: raw.on_success,
             on_failure: raw.on_failure,
-            outputs: raw.outputs,
+            declares_empty_outputs: raw.outputs.as_ref().is_some_and(BTreeMap::is_empty),
+            outputs: raw.outputs.unwrap_or_default(),
             extensions: raw.extensions,
         })
     }

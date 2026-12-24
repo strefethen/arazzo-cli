@@ -1226,3 +1226,27 @@ error. Every other document keeps the error F21 added.
 would name a document nothing reads. The warning says that Arazzo requires one
 and that other tools reject the document without it. This is not precedent for
 relaxing any other requirement.
+
+## Addendum — 2026-12-24 (ac-bb1c3 workflow-step outputs)
+
+A `workflowId` step that declares `outputs` now publishes exactly those, with
+`$outputs.<name>` naming the child workflow's output. One extension remains,
+grounded in the vendored `spec/arazzo/v1.1.0.html`.
+
+| # | Deviation | Severity | Surface |
+|---|---|---|---|
+| F27 | A `workflowId` step with no `outputs` publishes every child output | P3 | runtime |
+
+### F27. A workflow step without `outputs` passes child outputs through
+
+**Spec** (Step Object, `outputs`): *"A map between a friendly name and a dynamic
+output value defined using a Runtime Expression or Selector Object."* Nothing
+gives a step outputs it does not declare.
+
+**We do:** `execute_subworkflow_step`
+(`crates/arazzo-runtime/src/runtime_core/engine_impl.rs`) publishes each child
+workflow output as `$steps.<stepId>.outputs.<name>` when the step has no
+`outputs` key. An explicit `outputs: {}` publishes nothing.
+
+**Why it stays.** This is an arazzo-cli extension kept for compatibility with
+documents that already read child outputs through the step.

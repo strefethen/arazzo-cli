@@ -251,7 +251,7 @@ pub(crate) fn evaluate_output_expression_detailed(
         &OutputValue::RuntimeExpression(expr.to_owned()),
         eval,
         response,
-        &VarStore::default(),
+        BlobSources::new(&VarStore::default()),
         None,
     )?;
     Ok((value, warnings))
@@ -328,13 +328,15 @@ pub(super) fn evaluate_provenanced_output(
     output: &OutputValue,
     eval: &ExpressionEvaluator,
     response: Option<&Response>,
-    vars: &VarStore,
+    blobs: BlobSources<'_>,
     producer: Option<ValueProducer<'_>>,
 ) -> Result<
     (Value, Vec<arazzo_expr::ExpressionWarning>, ValueProvenance),
     arazzo_expr::ValueUnavailable,
 > {
+    let vars = blobs.vars;
     let empty = ProvenancedValues::default();
+    let outputs = blobs.outputs.unwrap_or(&empty);
     Ok(match output {
         OutputValue::RuntimeExpression(expression) if expression.starts_with('/') => {
             if let Some(BodySlot::Unavailable { reason }) = response.map(|resp| &resp.body_value) {
@@ -367,7 +369,7 @@ pub(super) fn evaluate_provenanced_output(
                 format!("$response.body.{}", to_json_path(expression))
             };
             let result = eval.evaluate_with_provenance(&source)?;
-            let mut metadata = vars.expression_provenance(&result, &empty, producer);
+            let mut metadata = vars.expression_provenance(&result, outputs, producer);
             if !expression.starts_with('$') {
                 for origin in &mut metadata.skipped {
                     origin.source = expression.clone();
@@ -377,7 +379,7 @@ pub(super) fn evaluate_provenanced_output(
         }
         OutputValue::Selector(selector) => {
             let result = super::payload::resolve_selector_with_provenance(selector, eval)?;
-            let metadata = vars.value_provenance(&result, &empty, producer);
+            let metadata = vars.value_provenance(&result, outputs, producer);
             (result.value, result.warnings, metadata)
         }
     })
@@ -405,7 +407,7 @@ pub(super) fn evaluate_step_output(
         }
     }
     let (value, warnings, metadata) =
-        evaluate_provenanced_output(output, eval, response, blobs.vars, producer)?;
+        evaluate_provenanced_output(output, eval, response, blobs, producer)?;
     Ok((Slot::Value(value), warnings, metadata))
 }
 

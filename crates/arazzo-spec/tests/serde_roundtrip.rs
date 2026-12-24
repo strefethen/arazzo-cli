@@ -1276,3 +1276,23 @@ workflows: [{workflowId: wf, steps: [{stepId: call, operationPath: /get}]}]
         );
     }
 }
+
+#[test]
+fn step_outputs_keep_an_explicit_empty_map_distinct_from_omission() {
+    for (source, declared, serialized) in [
+        ("stepId: a\nworkflowId: w\n", false, false),
+        ("stepId: a\nworkflowId: w\noutputs:\n", false, false),
+        ("stepId: a\nworkflowId: w\noutputs: {}\n", true, true),
+    ] {
+        let step: arazzo_spec::Step = match serde_yaml_ng::from_str(source) {
+            Ok(step) => step,
+            Err(err) => panic!("parsing {source:?}: {err}"),
+        };
+        assert_eq!(step.declares_outputs(), declared, "{source:?}");
+        let written = match serde_json::to_value(&step) {
+            Ok(value) => value,
+            Err(err) => panic!("serializing {source:?}: {err}"),
+        };
+        assert_eq!(written.get("outputs").is_some(), serialized, "{source:?}");
+    }
+}

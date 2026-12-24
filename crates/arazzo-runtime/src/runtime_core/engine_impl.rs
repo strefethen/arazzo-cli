@@ -801,6 +801,54 @@ impl Engine {
         );
         vars.register_workflow_values(wf_id, sub_inputs, outputs.clone(), omissions);
 
+        let outputs = if step.declares_outputs() {
+            let mut ctx = super::eval_context::base(self, vars, None);
+            ctx.outputs = outputs.values.clone();
+            ctx.blob_slots.outputs = outputs.blobs.keys().cloned().collect();
+            let eval = ExpressionEvaluator::new(ctx);
+            let blobs = BlobSources {
+                outputs: Some(&outputs),
+                ..BlobSources::new(vars)
+            };
+            let mut declared = ProvenancedValues::default();
+            for (name, output) in &step.outputs {
+                let (value, warnings, metadata) =
+                    match evaluate_step_output(output, &eval, None, blobs, None) {
+                        Ok(evaluated) => evaluated,
+                        Err(unavailable) => {
+                            let error = RuntimeError::value_unavailable(
+                                &format!("outputs.{name}"),
+                                unavailable,
+                            );
+                            return Ok(StepExecution {
+                                result: StepResult {
+                                    success: false,
+                                    response: None,
+                                    message: None,
+                                    err_kind: Some(error.kind),
+                                    err: Some(error.message),
+                                },
+                                outputs: ProvenancedValues::default(),
+                                dry_run_request: None,
+                                trace: StepTraceData {
+                                    warnings: parameter_warnings,
+                                    ..StepTraceData::default()
+                                },
+                            });
+                        }
+                    };
+                parameter_warnings.extend(
+                    warnings
+                        .into_iter()
+                        .map(|warning| format!("output \"{name}\": {warning}")),
+                );
+                declared.insert(name.clone(), value, metadata);
+            }
+            declared
+        } else {
+            outputs
+        };
+
         let previous = vars.replace_step_outputs(&step.step_id, outputs.clone());
         let failed = {
             let eval_post = ExpressionEvaluator::new(super::eval_context::base(self, vars, None));
@@ -912,7 +960,7 @@ impl Engine {
             }
             let eval = ExpressionEvaluator::new(ctx.clone());
             let blobs = BlobSources {
-                outputs: Some(&outputs.blobs),
+                outputs: Some(&outputs),
                 ..BlobSources::new(vars)
             };
             let resolved = match output {

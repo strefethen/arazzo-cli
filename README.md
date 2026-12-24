@@ -922,7 +922,7 @@ workflows:
             value: "Bearer {$steps.authenticate.outputs.token}"
 ```
 
-The child workflow executes with its own input context, and its outputs are available to the parent as `$steps.<stepId>.outputs.<name>`. Sub-workflows can nest up to 10 levels deep. Circular calls are prevented by depth tracking.
+The child workflow executes with its own input context. A step that declares `outputs` publishes exactly those names as `$steps.<stepId>.outputs.<name>`. Inside them, `$outputs.<name>` and `$workflows.<childId>.outputs.<name>` name the child's outputs, and `outputs: {}` publishes nothing. A step with no `outputs` key publishes all of the child's outputs under the same names; this is an arazzo-cli extension. Sub-workflows can nest up to 10 levels deep. Circular calls are prevented by depth tracking.
 
 ## AsyncAPI: Kafka receive
 
