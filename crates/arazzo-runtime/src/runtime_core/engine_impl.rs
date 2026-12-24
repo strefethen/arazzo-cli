@@ -402,22 +402,15 @@ impl Engine {
                             })
                             .await
                             {
-                                // A cancelled invocation did not complete, so it
-                                // is neither recorded nor reported as completed.
-                                exec_ctx.check_cancelled()?;
-                                events::complete(completion)?;
-                                exec_ctx.mark_workflow_completed(workflow_id);
-                                self.emit_observer_event(
-                                    exec_ctx,
-                                    ObserverEvent::WorkflowCompleted {
-                                        workflow_id: workflow_id.to_string(),
-                                        outputs: BTreeMap::new(),
-                                        duration: workflow_start.elapsed(),
-                                        error: Some(err.message.clone()),
-                                    },
-                                )
-                                .await;
-                                return Err(err);
+                                return self
+                                    .fail_workflow(
+                                        exec_ctx,
+                                        workflow_id,
+                                        workflow_start,
+                                        completion,
+                                        err,
+                                    )
+                                    .await;
                             }
                             exec_ctx.check_cancelled()?;
                         }
@@ -460,31 +453,23 @@ impl Engine {
                         return result;
                     }
                     FlowDecision::Error(err) => {
-                        events::complete(completion)?;
-                        exec_ctx.mark_workflow_completed(workflow_id);
-                        self.emit_observer_event(
-                            exec_ctx,
-                            ObserverEvent::WorkflowCompleted {
-                                workflow_id: workflow_id.to_string(),
-                                outputs: BTreeMap::new(),
-                                duration: workflow_start.elapsed(),
-                                error: Some(err.message.clone()),
-                            },
-                        )
-                        .await;
-                        return Err(err);
+                        return self
+                            .fail_workflow(exec_ctx, workflow_id, workflow_start, completion, err)
+                            .await;
                     }
                 }
             }
 
             if !completed {
-                exec_ctx.mark_workflow_completed(workflow_id);
-                return Err(RuntimeError::new(
+                let err = RuntimeError::new(
                     RuntimeErrorKind::IterationLimitExceeded,
                     format!(
                         "workflow \"{workflow_id}\" exceeded iteration limit ({max_iterations}) — possible infinite retry/goto loop"
                     ),
-                ));
+                );
+                return self
+                    .fail_workflow(exec_ctx, workflow_id, workflow_start, completion, err)
+                    .await;
             }
 
             exec_ctx.check_cancelled()?;
@@ -510,6 +495,30 @@ impl Engine {
             exec_ctx.mark_workflow_completed(workflow_id);
             Ok(workflow_outputs)
         })
+    }
+
+    async fn fail_workflow<T>(
+        &self,
+        exec_ctx: &ExecutionContext,
+        workflow_id: &str,
+        workflow_start: Instant,
+        completion: Option<&ExecutionCancellation>,
+        err: RuntimeError,
+    ) -> Result<T, RuntimeError> {
+        exec_ctx.check_cancelled()?;
+        events::complete(completion)?;
+        exec_ctx.mark_workflow_completed(workflow_id);
+        self.emit_observer_event(
+            exec_ctx,
+            ObserverEvent::WorkflowCompleted {
+                workflow_id: workflow_id.to_string(),
+                outputs: BTreeMap::new(),
+                duration: workflow_start.elapsed(),
+                error: Some(err.message.clone()),
+            },
+        )
+        .await;
+        Err(err)
     }
 
     fn require_workflow_dependencies(

@@ -42,6 +42,64 @@ impl Engine {
         completion: Option<&ExecutionCancellation>,
     ) -> Result<ProvenancedValues, RuntimeError> {
         let workflow_start = Instant::now();
+        let ended = self
+            .run_parallel_levels(exec_ctx, workflow_id, workflow, vars, depth)
+            .await;
+        let outcome = match ended {
+            Ok(Some((outcome, warnings))) => {
+                Self::send_output_warnings(exec_ctx, warnings).await;
+                exec_ctx.check_cancelled()?;
+                outcome
+            }
+            Err(err) => {
+                exec_ctx.check_cancelled()?;
+                Err(err)
+            }
+            Ok(None) => {
+                exec_ctx.check_cancelled()?;
+                let (workflow_outputs, warnings) = self.build_outputs(workflow, vars);
+                Self::send_output_warnings(exec_ctx, warnings).await;
+                Ok(workflow_outputs?)
+            }
+        };
+        events::complete(completion)?;
+        let (outputs, error) = match &outcome {
+            Ok(outputs) => (outputs.values.clone(), None),
+            Err(err) => (BTreeMap::new(), Some(err.message.clone())),
+        };
+        self.emit_observer_event(
+            exec_ctx,
+            ObserverEvent::WorkflowCompleted {
+                workflow_id: workflow_id.to_string(),
+                outputs,
+                duration: workflow_start.elapsed(),
+                error,
+            },
+        )
+        .await;
+        outcome
+    }
+
+    async fn send_output_warnings(
+        exec_ctx: &ExecutionContext,
+        warnings: Vec<WorkflowOutputWarning>,
+    ) {
+        for warning in warnings {
+            let _ = exec_ctx
+                .event_tx
+                .send(EngineEvent::WorkflowOutputWarning(warning))
+                .await;
+        }
+    }
+
+    async fn run_parallel_levels(
+        &self,
+        exec_ctx: &ExecutionContext,
+        workflow_id: &str,
+        workflow: &Workflow,
+        vars: &mut VarStore,
+        depth: usize,
+    ) -> Result<Option<ParallelOutcome>, RuntimeError> {
         let levels = build_levels(workflow)?;
         // Each step's task routes its own failures through the workflow's actions.
         let shared_workflow = Arc::new(workflow.clone());
@@ -145,55 +203,11 @@ impl Engine {
                     }
                 }
             }
-            if let Some((outcome, warnings)) = terminal {
-                for warning in warnings {
-                    let _ = exec_ctx
-                        .event_tx
-                        .send(EngineEvent::WorkflowOutputWarning(warning))
-                        .await;
-                }
-                // A cancelled invocation did not complete, whatever its
-                // level's steps settled.
-                exec_ctx.check_cancelled()?;
-                events::complete(completion)?;
-                let (outputs, error) = match &outcome {
-                    Ok(outputs) => (outputs.values.clone(), None),
-                    Err(err) => (BTreeMap::new(), Some(err.message.clone())),
-                };
-                self.emit_observer_event(
-                    exec_ctx,
-                    ObserverEvent::WorkflowCompleted {
-                        workflow_id: workflow_id.to_string(),
-                        outputs,
-                        duration: workflow_start.elapsed(),
-                        error,
-                    },
-                )
-                .await;
-                return outcome;
+            if terminal.is_some() {
+                return Ok(terminal);
             }
         }
-        exec_ctx.check_cancelled()?;
-        let (workflow_outputs, warnings) = self.build_outputs(workflow, vars);
-        for warning in warnings {
-            let _ = exec_ctx
-                .event_tx
-                .send(EngineEvent::WorkflowOutputWarning(warning))
-                .await;
-        }
-        let workflow_outputs = workflow_outputs?;
-        events::complete(completion)?;
-        self.emit_observer_event(
-            exec_ctx,
-            ObserverEvent::WorkflowCompleted {
-                workflow_id: workflow_id.to_string(),
-                outputs: workflow_outputs.values.clone(),
-                duration: workflow_start.elapsed(),
-                error: None,
-            },
-        )
-        .await;
-        Ok(workflow_outputs)
+        Ok(None)
     }
 
     /// Replays one step's attempts into the invocation's streams in the order
@@ -379,6 +393,11 @@ impl Engine {
         (settle(execution), duration, events)
     }
 }
+
+type ParallelOutcome = (
+    Result<ProvenancedValues, RuntimeError>,
+    Vec<WorkflowOutputWarning>,
+);
 
 /// Borrowed inputs of one step's task in a parallel level.
 struct ParallelStepContext<'a> {
